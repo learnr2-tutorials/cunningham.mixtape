@@ -1,0 +1,1058 @@
+---
+title: "Directed Acyclic Graphs"
+subtitle: "Causal diagrams, backdoor paths, the backdoor criterion, and collider bias, with simulations of schooling and earnings, movie stars, and discrimination."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 4
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(fixest)
+library(dagitty)
+library(ggdag)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 4: Directed Acyclic Graphs](https://mixtape.scunning.com/04-Directed_Acyclical_Graphs.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You will learn how a causal diagram states your assumptions, how the backdoor criterion picks the variables to control for, and why controlling for a collider creates bias, using simulations of schooling and earnings, movie stars, and discrimination. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `directed-acyclic-graphs`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Directed Acyclic Graphs"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named directed-acyclic-graphs. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Directed Acyclic Graphs\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Causal diagrams go back to the path diagrams that the geneticist Sewall Wright drew in the early 1900s. The computer scientist Judea Pearl later made them the basis of a general theory of causal inference.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, **[fixest](https://lrberge.github.io/fixest/)**, **[dagitty](https://www.dagitty.net/)**, and **[ggdag](https://r-causal.github.io/ggdag/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, fixest, dagitty, and ggdag, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fixest)
+library(dagitty)
+library(ggdag)
+```
+
+###
+
+**dagitty** stores a causal diagram and reasons about it, listing its paths and the variables that must be controlled for, and **ggdag** draws the diagram with **ggplot2**. The book draws its diagrams by hand and simulates data from them with **fixest** regressions, which this tutorial also does.
+
+## Backdoor paths
+
+A directed acyclic graph, or DAG, draws each variable as a node and each direct causal effect as an arrow. The chapter's first real example asks whether college raises earnings, when parental education, family income, and unobserved family background all play a part.
+
+### Exercise 1
+
+Add a chunk that makes `human_capital`, a DAG with these arrows: B → PE, B → D, PE → I, PE → D, I → D, I → Y, and D → Y. Mark B as unobserved, and give the nodes fixed positions. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: backdoor-paths-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that makes human_capital, a DAG with these arrows: B → PE, B → D, PE → I, PE → D, I → D, I → Y, and D → Y. Mark B as unobserved, and give the nodes fixed positions. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-1-answer
+#| echo: true
+human_capital <- dagitty('dag {
+  B [latent, pos="2,0"]
+  PE [pos="2,1"]
+  I [pos="1,1"]
+  D [pos="1,0"]
+  Y [pos="0,0.5"]
+  B -> PE
+  B -> D
+  PE -> I
+  PE -> D
+  I -> D
+  I -> Y
+  D -> Y
+}')
+
+human_capital
+```
+
+###
+
+D is college, Y is earnings, PE is parental education, I is family income, and B is background, such as ability and family environment, which datasets rarely record. The DAG tells a story, and the arrows it leaves out are assumptions too: here background affects earnings only through schooling and income.
+
+### Exercise 2
+
+Start a new chunk, below the one that makes `human_capital`, that draws it. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: backdoor-paths-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes human_capital, that draws it. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-2-answer
+#| echo: true
+#| fig-alt: "Causal diagram with five nodes, Y, D, I, PE, and B. Arrows run from B to PE and D, from PE to I and D, from I to D and Y, and from D to Y."
+human_capital |>
+  ggdag() +
+  theme_dag()
+```
+
+###
+
+Where the nodes sit means nothing, and only the arrows carry assumptions, so a drawing with another layout says the same thing. The graph is *acyclic*: no chain of arrows leads from a variable back to itself, because a cause comes before its effect.
+
+### Exercise 3
+
+Replace the code in that chunk so that it lists every path between D and Y and says whether each is open. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: backdoor-paths-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it lists every path between D and Y and says whether each is open. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-3-answer
+#| echo: true
+paths(human_capital, from = "D", to = "Y")
+```
+
+###
+
+Besides the causal path D → Y, three paths begin with an arrow pointing into D, which makes them *backdoor paths*. All four are open, so a raw comparison of earnings by college mixes the effect of college with the spurious links that run through income, parental education, and background.
+
+### Exercise 4
+
+Replace the code in that chunk so that it finds the smallest sets of variables that, once controlled for, close every backdoor path from D to Y. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: backdoor-paths-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it finds the smallest sets of variables that, once controlled for, close every backdoor path from D to Y. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-4-answer
+#| echo: true
+adjustmentSets(human_capital, exposure = "D", outcome = "Y")
+```
+
+###
+
+The *backdoor criterion* asks for a set of controls that closes every backdoor path and holds no variable that D itself causes. Income alone does it here, because it sits on all three backdoor paths and is not a *collider*, a variable that two arrows on the path point into.
+
+### Exercise 5
+
+Replace the code in that chunk so that it draws the DAG with that adjustment set marked. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: backdoor-paths-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it draws the DAG with that adjustment set marked. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-5-answer
+#| echo: true
+#| fig-alt: "Causal diagram of the five nodes with I drawn as a square marked adjusted and the other nodes as circles marked unadjusted. The two arrows out of I, into D and Y, are faded."
+human_capital |>
+  ggdag_adjustment_set(exposure = "D", outcome = "Y", shadow = TRUE) +
+  theme_dag()
+```
+
+###
+
+Controlling for income cuts the arrows that leave it, so no backdoor path from D to Y can pass through it. Background stays unobserved, which does no harm here, because every path through B also passes through I.
+
+### Exercise 6
+
+Start a new chunk that sets the seed to 1000 and makes `college_data`, 10,000 people simulated from this DAG with these equations, each adding standard normal noise, drawn in this order:
+
+$$
+\begin{aligned}
+\text{background} &= \text{noise} \\
+\text{pe} &= 1 + \text{background} + \text{noise} \\
+\text{income} &= 1 + 5 \cdot \text{pe} + \text{noise} \\
+\text{college} &= 1 + \text{background} + \text{pe} + \text{income} + \text{noise} \\
+\text{earnings} &= 1 + 2 \cdot \text{college} + \text{income} + \text{noise}
+\end{aligned}
+$$
+
+Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: backdoor-paths-6
+#| echo: false
+learnr2::question(
+  "Start a new chunk that sets the seed to 1000 and makes college_data, 10,000 people simulated from this DAG with these equations, each adding standard normal noise, drawn in this order: background = noise, pe = 1 + background + noise, income = 1 + 5 pe + noise, college = 1 + background + pe + income + noise, earnings = 1 + 2 college + income + noise. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-6-answer
+#| echo: true
+set.seed(1000)
+
+college_data <- tibble(
+  background = rnorm(10000),
+  pe = 1 + background + rnorm(10000),
+  income = 1 + 5 * pe + rnorm(10000),
+  college = 1 + background + pe + income + rnorm(10000),
+  earnings = 1 + 2 * college + income + rnorm(10000)
+)
+
+college_data
+```
+
+The rest of this section uses `college_data`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+Each variable is built from the variables with arrows pointing into it, plus noise, which is how any DAG becomes a simulation. The true effect of college on earnings is the 2 in the last equation.
+
+### Exercise 7
+
+Start a new chunk, below the one that makes the data, that regresses `earnings` on `college` with no controls. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: backdoor-paths-7
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes the data, that regresses earnings on college with no controls. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-7-answer
+#| echo: true
+feols(earnings ~ college, data = college_data)
+```
+
+###
+
+The estimate, 2.759991, is far from the true 2, even though its t value is over 1,800. With every backdoor path open, a precise estimate is precisely wrong, and more data would only make it more confidently so.
+
+### Exercise 8
+
+Replace the code in that chunk so that it shows, side by side in one table, that regression and one that also controls for `income`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: backdoor-paths-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows, side by side in one table, that regression and one that also controls for income. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-8-answer
+#| echo: true
+etable(
+  feols(earnings ~ college, data = college_data),
+  feols(earnings ~ college + income, data = college_data)
+)
+```
+
+###
+
+Controlling for income, the set **dagitty** found, brings the estimate to 2.000. The model $Y_i = \alpha + \delta D_i + \beta I_i + \varepsilon_i$ satisfies the backdoor criterion, so $\hat\delta$ estimates the causal effect of college.
+
+### Exercise 9
+
+Replace the code in that chunk so that it shows one table of five regressions of `earnings` on `college`: with no controls, controlling for `pe`, for `income`, for `pe` and `income`, and for `background` and `pe`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: backdoor-paths-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows one table of five regressions of earnings on college: with no controls, controlling for pe, for income, for pe and income, and for background and pe. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-9-answer
+#| echo: true
+feols(
+  earnings ~ college + sw0(pe, income, pe + income, background + pe),
+  data = college_data
+) |>
+  etable()
+```
+
+###
+
+Parental education alone gives 2.396, and even background with parental education gives 2.504, because the path D ← I → Y stays open without income. Adding parental education to income changes little, 1.998, since income had already closed every backdoor path.
+
+### Exercise 10
+
+Replace the code in that chunk so that it plots the estimated effect of `college` from each of the five regressions, with one row for each set of controls and a dashed line at the true effect of 2. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: backdoor-paths-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the estimated effect of college from each of the five regressions, with one row for each set of controls and a dashed line at the true effect of 2. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-10-answer
+#| echo: true
+#| fig-alt: "Dot plot of the estimate, from about 2.0 to 2.8, for five sets of controls labeled by the right-hand side of each regression, with a dashed vertical line at 2. The two regressions that include income sit on the line, and the other three sit to its right."
+feols(
+  earnings ~ college + sw0(pe, income, pe + income, background + pe),
+  data = college_data
+) |>
+  coeftable(keep = "college") |>
+  ggplot(aes(x = Estimate, y = rhs)) +
+  geom_point() +
+  geom_vline(xintercept = 2, linetype = "dashed")
+```
+
+###
+
+The rows are labeled with each model's whole right-hand side, `college` included, which makes them hard to read. The two estimates on the dashed line both control for income, and the three to its right do not.
+
+### Exercise 11
+
+Improve the plot. Label each row with its controls alone, calling the first "None", and order the rows by estimate. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: backdoor-paths-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Label each row with its controls alone, calling the first \"None\", and order the rows by estimate. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: backdoor-paths-11-answer
+#| echo: true
+#| fig-alt: "Dot plot of the estimated effect of college on earnings for five sets of controls, with a dashed line at the true effect of 2. Only the two sets that include income, income alone and parental education with income, land on the true effect, while no controls gives about 2.76."
+feols(
+  earnings ~ college + sw0(pe, income, pe + income, background + pe),
+  data = college_data
+) |>
+  coeftable(keep = "college") |>
+  mutate(
+    controls = str_remove(rhs, "college( \\+ )?"),
+    controls = if_else(controls == "", "None", controls)
+  ) |>
+  ggplot(aes(x = Estimate, y = fct_reorder(controls, Estimate))) +
+  geom_point(size = 3) +
+  geom_vline(xintercept = 2, linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Estimated Effect of College on Earnings, by Controls",
+    subtitle = "Only the controls that include income, which closes every backdoor path,\nrecover the true effect of 2",
+    x = "Estimated effect of college",
+    y = "Controls",
+    caption = "Source: simulation of 10,000 people from Cunningham, Causal Inference: The Remix, Chapter 4"
+  )
+```
+
+###
+
+Background is a column here only because we simulated it, and in real data the B node would be missing altogether. That costs nothing in this DAG, but if background also affected earnings directly, no observed control could close the backdoor path through it.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: backdoor-paths-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the estimated effect of college on earnings from five regressions with different controls, against the true effect of 2. Only the two regressions that control for income get it right, and with no controls the estimate is about 2.76.
+
+###
+
+A DAG comes from what you know about the setting, such as theory, earlier studies, and experts, not from the data. The data can then tell you the size of an effect, but only after the DAG has told you what to control for.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Close the backdoor paths
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: backdoor-paths-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Close the backdoor paths In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+7d1f0a3 (HEAD -> main, origin/main) Close the backdoor paths
+2b94e6c Create analysis.qmd
+0a5c3f8 Initial commit
+```
+
+###
+
+When several sets of controls satisfy the backdoor criterion, all are unbiased, but not equally precise. The chapter's second simulation shows that controls which directly cause the outcome shrink its unexplained variation and so give far smaller standard errors.
+
+## Collider bias
+
+A *collider* is a variable caused by two others on the same path. The chapter's first example, credited to the sociologist Gabriel Rossman, asks whether beautiful actors are less talented, when only the most talented and beautiful become movie stars.
+
+### Exercise 1
+
+Start a new chunk that makes `movie_star`, a DAG in which talent and beauty each cause someone to become a movie star, and draws it. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: collider-bias-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that makes movie_star, a DAG in which talent and beauty each cause someone to become a movie star, and draws it. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-1-answer
+#| echo: true
+#| fig-alt: "Causal diagram with three nodes, labeled Talent, Beauty, and Star. One arrow runs from Talent to Star and one from Beauty to Star, and no arrow joins Talent and Beauty."
+movie_star <- dagitty('dag {
+  Talent [pos="0,1"]
+  Beauty [pos="2,1"]
+  Star [pos="1,0"]
+  Talent -> Star
+  Beauty -> Star
+}')
+
+movie_star |>
+  ggdag(node_size = 24, text_size = 4) +
+  theme_dag()
+```
+
+###
+
+The only path between talent and beauty is Talent → Star ← Beauty, and Star is a collider on it. No arrow joins talent and beauty, so the DAG says they are unrelated in the population.
+
+### Exercise 2
+
+Replace the drawing in that chunk with two checks of whether talent and beauty are independent according to the DAG: first with no controls, then controlling for being a star. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: collider-bias-2
+#| echo: false
+learnr2::question(
+  "Replace the drawing in that chunk with two checks of whether talent and beauty are independent according to the DAG: first with no controls, then controlling for being a star. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-2-answer
+#| echo: true
+movie_star <- dagitty('dag {
+  Talent [pos="0,1"]
+  Beauty [pos="2,1"]
+  Star [pos="1,0"]
+  Talent -> Star
+  Beauty -> Star
+}')
+
+dseparated(movie_star, "Talent", "Beauty")
+dseparated(movie_star, "Talent", "Beauty", "Star")
+```
+
+###
+
+A collider blocks the path it sits on, so talent and beauty start out *d-separated*, the graph's word for independent. Controlling for the collider, or for anything it causes, opens the path, and the second check turns `FALSE`.
+
+### Exercise 3
+
+In your own words, what is a collider?
+
+```{r}
+#| label: collider-bias-3
+#| echo: false
+learnr2::question(
+  "In your own words, what is a collider?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A collider is a variable that two other variables on a path both cause, like stardom, which talent and beauty both cause. Left alone it blocks the path, but controlling for it opens the path.
+
+###
+
+Controlling for a variable is not always safe, unlike what many regression habits suggest. Adding a collider as a control creates a link that does not exist, which is called *collider bias*.
+
+### Exercise 4
+
+Start a new chunk that sets the seed to 3444 and makes `star_is_born`, 2,500 people with standard normal `beauty` and then `talent`. Add `score`, their sum, and `star`, which is 1 for scores at or above the 85th percentile and 0 otherwise. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: collider-bias-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that sets the seed to 3444 and makes star_is_born, 2,500 people with standard normal beauty and then talent. Add score, their sum, and star, which is 1 for scores at or above the 85th percentile and 0 otherwise. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-4-answer
+#| echo: true
+set.seed(3444)
+
+star_is_born <- tibble(
+  beauty = rnorm(2500),
+  talent = rnorm(2500),
+  score = beauty + talent,
+  star = if_else(score >= quantile(score, 0.85), 1, 0)
+)
+
+star_is_born
+```
+
+The rest of this section uses `star_is_born`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+Beauty and talent are drawn independently, so any link between them in these data is spurious by construction. Imagine a casting director who scores everyone at an audition and makes stars of the top 15%.
+
+### Exercise 5
+
+Start a new chunk, below the one that makes the data, that counts the stars and the non-stars and shows the lowest score among the stars. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: collider-bias-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes the data, that counts the stars and the non-stars and shows the lowest score among the stars. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-5-answer
+#| echo: true
+star_is_born |>
+  summarize(n = n(), lowest_score = min(score), .by = star)
+```
+
+###
+
+There are 375 stars and 2,125 others, and every star has a score of at least 1.39. A low beauty can still make the cut if it comes with a high talent, which is how the selection ties the two together.
+
+### Exercise 6
+
+Replace the code in that chunk so that it shows the correlation between `beauty` and `talent` for everyone, then separately for the stars and the non-stars. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: collider-bias-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the correlation between beauty and talent for everyone, then separately for the stars and the non-stars. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-6-answer
+#| echo: true
+star_is_born |>
+  summarize(r = cor(beauty, talent))
+
+star_is_born |>
+  summarize(r = cor(beauty, talent), .by = star)
+```
+
+###
+
+Across all 2,500 people the correlation is -0.0188, close to zero. Among the stars it is -0.672 and among the rest -0.238, so splitting the sample by a collider creates a negative link in both halves.
+
+### Exercise 7
+
+Replace the code in that chunk so that it shows, side by side in one table, a regression of `beauty` on `talent` and one that also controls for `star`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: collider-bias-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows, side by side in one table, a regression of beauty on talent and one that also controls for star. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-7-answer
+#| echo: true
+etable(
+  feols(beauty ~ talent, data = star_is_born),
+  feols(beauty ~ talent + star, data = star_is_born)
+)
+```
+
+###
+
+Without controls the talent coefficient is -0.0188 and not significant, but controlling for stardom makes it -0.2886, more than 14 standard errors from zero. The second regression looks so interesting that it is hard not to run, which is why the chapter argues for drawing the DAG first.
+
+### Exercise 8
+
+The chapter's second example treats every woman as facing discrimination. Start a new chunk that sets the seed to 123 and makes `workers`, 10,000 people built in this order, with standard normal noise:
+
+$$
+\begin{aligned}
+\text{female} &= 1 \text{ with probability } 0.5 \\
+\text{ability} &= \text{noise} \\
+\text{occupation} &= 1 + 2 \cdot \text{ability} - 2 \cdot \text{female} + \text{noise} \\
+\text{wage} &= 1 - \text{female} + \text{occupation} + 2 \cdot \text{ability} + \text{noise}
+\end{aligned}
+$$
+
+Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: collider-bias-8
+#| echo: false
+learnr2::question(
+  "The chapter's second example treats every woman as facing discrimination. Start a new chunk that sets the seed to 123 and makes workers, 10,000 people built in this order, with standard normal noise: female = 1 with probability 0.5, ability = noise, occupation = 1 + 2 ability - 2 female + noise, wage = 1 - female + occupation + 2 ability + noise. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-8-answer
+#| echo: true
+set.seed(123)
+
+workers <- tibble(
+  female = if_else(runif(10000) >= 0.5, 1, 0),
+  ability = rnorm(10000),
+  occupation = 1 + 2 * ability - 2 * female + rnorm(10000),
+  wage = 1 - female + occupation + 2 * ability + rnorm(10000)
+)
+
+workers
+```
+
+###
+
+Discrimination harms women twice here: it lowers a woman's wage by 1 directly and pushes her into lower-paying occupations. Women and men have the same ability, which raises both occupation and wage but which no real dataset records.
+
+### Exercise 9
+
+Start a new chunk that shows, side by side in one table, three regressions of `wage` on `female`: with no controls, controlling for `occupation`, and controlling for `occupation` and `ability`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: collider-bias-9
+#| echo: false
+learnr2::question(
+  "Start a new chunk that shows, side by side in one table, three regressions of wage on female: with no controls, controlling for occupation, and controlling for occupation and ability. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-9-answer
+#| echo: true
+feols(wage ~ female + sw0(occupation, occupation + ability), data = workers) |>
+  etable()
+```
+
+###
+
+With no controls, -3.066 is the total effect of discrimination, its direct effect plus the part that works through occupation. Occupation is a collider on the path female → occupation ← ability → wage, so controlling for it flips the sign to 0.5866, and only adding ability recovers the direct effect, -1.050.
+
+### Exercise 10
+
+Start a new chunk that makes a scatter plot of `beauty` against `talent` from `star_is_born`, with stars and non-stars in different colors. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: collider-bias-10
+#| echo: false
+learnr2::question(
+  "Start a new chunk that makes a scatter plot of beauty against talent from star_is_born, with stars and non-stars in different colors. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-10-answer
+#| echo: true
+#| fig-alt: "Scatterplot of beauty against talent, talent from about -3 to 3 and beauty from about -4 to 3.5, for 2,500 people, colored by star with a continuous legend from 0 to 1. The points form a round cloud, and the stars occupy its upper-right edge, above a straight diagonal boundary."
+star_is_born |>
+  ggplot(aes(x = talent, y = beauty, color = star)) +
+  geom_point()
+```
+
+###
+
+The stars sit above a straight diagonal line, the cutoff where beauty plus talent reaches 1.39. Because `star` is stored as a number, the legend shows a color scale from 0 to 1 when it has only two groups.
+
+### Exercise 11
+
+Improve the plot. Label the two groups in words, make the points partly transparent, and add a straight least squares line for each group. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Add `#| message: false`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: collider-bias-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Label the two groups in words, make the points partly transparent, and add a straight least squares line for each group. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Add #| message: false. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: collider-bias-11-answer
+#| echo: true
+#| message: false
+#| fig-alt: "Scatterplot of beauty against talent for 2,500 simulated people, with stars and non-stars in two colors and a straight line for each group. Both lines slope downward, steeply for stars, although beauty and talent are unrelated in the population as a whole."
+star_is_born |>
+  mutate(group = if_else(star == 1, "Movie star", "Not a star")) |>
+  ggplot(aes(x = talent, y = beauty, color = group)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method = "lm", se = FALSE) +
+  theme_minimal() +
+  labs(
+    title = "Beauty and Talent Among Stars and Non-Stars",
+    subtitle = "Beauty and talent are unrelated overall, but within each group\nthe more talented are less beautiful",
+    x = "Talent",
+    y = "Beauty",
+    color = NULL,
+    caption = "Source: simulation of 2,500 people from Cunningham, Causal Inference: The Remix, Chapter 4"
+  )
+```
+
+###
+
+Each line describes a group chosen by the collider, so its downward slope is created by the selection, not by anything about talent and beauty. Studying only movie stars, or only the people a firm hired, controls for a collider just as surely as adding it to a regression.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: collider-bias-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows beauty against talent for 2,500 simulated people, with movie stars and everyone else in different colors. Overall the two are unrelated, but within each group the line slopes down, so the more talented look less beautiful.
+
+###
+
+The chapter's motivating story is a 2009 report that the same actress was voted both the worst and the most attractive of the year. A pattern like that among stars says nothing about talent and beauty in general.
+
+## Summary
+
+This tutorial covered [Chapter 4: Directed Acyclic Graphs](https://mixtape.scunning.com/04-Directed_Acyclical_Graphs.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You have learned how a causal diagram states your assumptions, how the backdoor criterion picks the variables to control for, and why controlling for a collider creates bias, using simulations of schooling and earnings, movie stars, and discrimination.
+
+For a short, careful introduction to the graphs of Judea Pearl, read [*Causal Inference in Statistics: A Primer*](http://bayes.cs.ucla.edu/PRIMER/) by Judea Pearl, Madelyn Glymour, and Nicholas Jewell, which the chapter recommends. For a skeptical view from an economist, read Guido Imbens's article ["Potential Outcome and Directed Acyclic Graph Approaches to Causality"](https://www.aeaweb.org/articles?id=10.1257/jel.20191597) in the *Journal of Economic Literature*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/directed-acyclic-graphs/blob/main/analysis.qmd
+```
+
+###
+
+Joshua Angrist and Jörn-Steffen Pischke call variables like occupation *bad controls*. A comparison of men's and women's wages within the same occupations can hide discrimination, because occupation is itself shaped by it.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/directed-acyclic-graphs/
+```
+
+###
+
+The chapter ends by urging you to learn the institutions behind your data, through site visits, interviews, and experts, before drawing a DAG. A DAG built on guesses picks controls by guesswork.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "directed-acyclic-graphs")
+```

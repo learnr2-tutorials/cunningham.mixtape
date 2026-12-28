@@ -21,3 +21,4 @@
 ^tools$
 ^data-raw$
 ^\.gitattributes$
+^PLAN\.md$

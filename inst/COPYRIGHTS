@@ -1,0 +1,32 @@
+cunningham.mixtape itself is released under the MIT license; see the LICENSE file.
+Copyright (c) 2026 cunningham.mixtape authors.
+
+The tutorials accompany a third-party work:
+
+----------------------------------------------------------------------------
+Causal Inference: The Mixtape (Yale University Press, 2021)
+  and its second edition in progress, Causal Inference: The Remix
+  Scott Cunningham
+  https://mixtape.scunning.com (second edition, read online)
+  https://mixtape-1ed.netlify.app (first edition, read online)
+  License: none stated. Neither site carries a license or copyright notice,
+  so the text is treated as all rights reserved.
+
+  The tutorials restate the book's ideas in their own words. They copy no
+  text, code, or figures from it, beyond short quotations, each in
+  quotation marks and attributed.
+
+  Tutorials so far:
+    inst/tutorials/potential-outcomes/       (Chapter 3)
+    inst/tutorials/directed-acyclic-graphs/  (Chapter 4)
+
+  Data: neither tutorial ships a data file. potential-outcomes reads
+  thornton_hiv from the CRAN package causaldata (MIT; the data are from
+  Thornton 2008, American Economic Review, as distributed in the book's
+  data repository). Both tutorials also simulate data from the chapters'
+  equations.
+
+The book's data repository, https://github.com/scunning1975/mixtape, is
+under an MIT-style license ("Copyright (c) [2020] [Anthony Scott
+Cunningham]"). A later tutorial that ships a file from it records the file
+here and in its data/README.txt.

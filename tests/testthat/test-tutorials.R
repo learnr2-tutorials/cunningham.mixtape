@@ -101,14 +101,15 @@ test_that("tutorial images exist and are used", {
   }
 })
 
-# The book's text may not be copied, so a tutorial credits it only by the
-# link in its Introduction's first sentence (the making-tutorials guide, §7,
-# *The source's license*). Every tutorial must carry that link.
+# The book states no license, so its text may not be copied, and a tutorial
+# credits it only by the link in its Introduction's first sentence (the
+# making-tutorials guide, §7, *The source's license*). Every tutorial must
+# carry that link.
 test_that("tutorials link the book", {
   skip_if(length(tutorial_names()) == 0, "No tutorials yet")
 
   for (name in tutorial_names()) {
-    expect_true(any(grepl("statlearning.com", tutorial_lines(name), fixed = TRUE)),
+    expect_true(any(grepl("mixtape.scunning.com", tutorial_lines(name), fixed = TRUE)),
                 label = paste(name, "links the book"))
   }
 })
