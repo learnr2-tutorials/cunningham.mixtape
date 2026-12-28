@@ -16,17 +16,43 @@ Causal Inference: The Mixtape (Yale University Press, 2021)
   text, code, or figures from it, beyond short quotations, each in
   quotation marks and attributed.
 
-  Tutorials so far:
-    inst/tutorials/potential-outcomes/       (Chapter 3)
-    inst/tutorials/directed-acyclic-graphs/  (Chapter 4)
+  Tutorials:
+    inst/tutorials/potential-outcomes/         (Chapter 3)
+    inst/tutorials/directed-acyclic-graphs/    (Chapter 4)
+    inst/tutorials/unconfoundedness/           (Chapter 5)
+    inst/tutorials/regression-discontinuity/   (Chapter 6)
+    inst/tutorials/instrumental-variables/     (Chapter 7)
+    inst/tutorials/panel-data/                 (Chapter 8)
+    inst/tutorials/difference-in-differences/  (Chapter 9)
+    inst/tutorials/complex-diff-in-diff/       (Chapter 10)
+    inst/tutorials/synthetic-control/          (Chapter 11)
 
-  Data: neither tutorial ships a data file. potential-outcomes reads
-  thornton_hiv from the CRAN package causaldata (MIT; the data are from
-  Thornton 2008, American Economic Review, as distributed in the book's
-  data repository). Both tutorials also simulate data from the chapters'
-  equations.
+  Most data come from the CRAN package causaldata (MIT), or are simulated
+  from the chapters' equations. Two tutorials ship a data file, listed below.
 
+----------------------------------------------------------------------------
+inst/tutorials/instrumental-variables/data/fulton.csv
+  A full copy of Fulton.dta (16,423 bytes) from the book's data repository,
+  https://github.com/scunning1975/mixtape, converted to CSV with every row
+  and column kept. Daily prices and quantities of whiting at the Fulton Fish
+  Market on 111 market days, collected by Kathryn Graddy (2006, "The Fulton
+  Fish Market," Journal of Economic Perspectives 20 (2): 207-20).
+  License: MIT-style ("Copyright (c) [2020] [Anthony Scott Cunningham]").
+  See the tutorial's data/README.txt.
+
+----------------------------------------------------------------------------
+inst/tutorials/regression-discontinuity/data/hansen_dwi.csv.gz
+  From hansen_dwi.dta in Scott Cunningham's causal-inference-class
+  repository, https://github.com/scunning1975/causal-inference-class: all
+  214,558 stops, 6 of the 12 columns, bac1 rounded to 0.001, saved as
+  gzip-compressed CSV. The data are from Benjamin Hansen, "Punishment and
+  Deterrence: Evidence from Drunk Driving," American Economic Review 105
+  (4): 1581-1617, 2015.
+  License: MIT License, Copyright (c) 2020 Scott Cunningham.
+  See the tutorial's data/README.txt.
+
+----------------------------------------------------------------------------
 The book's data repository, https://github.com/scunning1975/mixtape, is
 under an MIT-style license ("Copyright (c) [2020] [Anthony Scott
-Cunningham]"). A later tutorial that ships a file from it records the file
-here and in its data/README.txt.
+Cunningham]"). Any further file shipped from it would be recorded here and
+in its tutorial's data/README.txt.
