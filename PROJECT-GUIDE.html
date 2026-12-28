@@ -75,34 +75,34 @@
 </tr><tr><td>5</td>
 <td><a href="https://mixtape.scunning.com/05-Causal_Cross_Sectional_Designs.html" class="external-link">Unconfoundedness</a></td>
 <td>2nd</td>
-<td>planned</td>
+<td><code>unconfoundedness</code></td>
 </tr><tr><td>6</td>
 <td><a href="https://mixtape.scunning.com/06-Regression_Discontinuity.html" class="external-link">Regression Discontinuity</a></td>
 <td>2nd</td>
-<td>planned</td>
+<td><code>regression-discontinuity</code></td>
 </tr><tr><td>7</td>
 <td><a href="https://mixtape.scunning.com/07-Instrumental_Variables.html" class="external-link">Instrumental Variables</a></td>
 <td>2nd</td>
-<td>planned</td>
+<td><code>instrumental-variables</code></td>
 </tr><tr><td>8</td>
 <td><a href="https://mixtape.scunning.com/08-Panel_Data.html" class="external-link">Causal Panel Designs</a></td>
 <td>2nd</td>
-<td>planned</td>
+<td><code>panel-data</code></td>
 </tr><tr><td>9</td>
 <td><a href="https://mixtape.scunning.com/09-Difference_in_Differences.html" class="external-link">Difference-in-Differences Fundamentals</a></td>
 <td>2nd</td>
-<td>planned</td>
+<td><code>difference-in-differences</code></td>
 </tr><tr><td>10</td>
 <td><a href="https://mixtape.scunning.com/10-Complex_Diff_in_Diff.html" class="external-link">Complex Diff-in-Diff Designs</a></td>
 <td>2nd</td>
-<td>planned</td>
+<td><code>complex-diff-in-diff</code></td>
 </tr><tr><td>11</td>
 <td><a href="https://mixtape.scunning.com/11-Synthetic_Control.html" class="external-link">Synthetic Control</a></td>
 <td>2nd</td>
-<td>planned</td>
+<td><code>synthetic-control</code></td>
 </tr></tbody></table><p><strong>License: none stated.</strong> No page of either edition’s site (home, chapters, acknowledgements, errata) carries a license, a copyright notice, or a statement about reuse, so the text is treated as all rights reserved. The data repository has an MIT-style <code>LICENSE</code> file (“Copyright (c) [2020] [Anthony Scott Cunningham]”), which GitHub does not recognize (it reports NOASSERTION); it covers the data files and scripts there, not the book. <strong>causaldata</strong> is MIT licensed.</p>
 <p><strong>The guide’s <em>restate</em> rules apply</strong> (§7, <em>The source’s license</em>). Restate each chapter’s points in our own words. Copy no sentences, no code, and no figures. The book’s printed code is part of its text, so we write our own; the numbers in a simulation (seeds, sizes, coefficients) are facts and may be reused. A short quotation, in quotation marks and attributed, is fine where the exact wording matters, but use it rarely. There is no acknowledgment paragraph: the Introduction’s first sentence links the chapter page and the book, and the Summary repeats it. The tests check that every tutorial links <code>mixtape.scunning.com</code>.</p>
-<p>Check every tutorial with <code>python3 -I tools/overlap.py &lt;tutorial.qmd&gt; &lt;chapter.txt&gt;</code>, where <code>&lt;chapter.txt&gt;</code> comes from <code>tools/page2txt.py</code>. It lists every run of eight or more words the tutorial shares with the chapter, skipping code, LaTeX, and italic titles of cited works. Every run it marks <code>COPIED</code> must be rewritten. Both tutorials so far report zero.</p>
+<p>Check every tutorial with <code>python3 -I tools/overlap.py &lt;tutorial.qmd&gt; &lt;chapter.txt&gt;</code>, where <code>&lt;chapter.txt&gt;</code> comes from <code>tools/page2txt.py</code>. It lists every run of eight or more words the tutorial shares with the chapter, skipping code, LaTeX, and italic titles of cited works. Every run it marks <code>COPIED</code> must be rewritten. All nine tutorials were checked this way.</p>
 </div>
 <div class="section level2">
 <h2 id="what-this-package-sets">What this package sets<a class="anchor" aria-label="anchor" href="#what-this-package-sets"></a></h2>
@@ -115,11 +115,11 @@
 <li>
 <strong>Language and versions.</strong> R, with <code>{r}</code> chunks and a student file <code>analysis.qmd</code>. Written and checked with R 4.5.3, learnr2 0.2.0.9006, tidyverse 2.0.0 (dplyr 1.2.1, ggplot2 4.0.2), fixest 0.14.2, causaldata 0.1.4, dagitty 0.3.4, ggdag 0.2.13, and scales 1.4.0.</li>
 <li>
-<strong>Packages.</strong> Follow the book’s R code, updated to current packages: <strong>fixest</strong> for every regression (<code>feols()</code>, and <code>etable()</code> to compare models side by side), <strong>causaldata</strong> for data, <strong>dagitty</strong> and <strong>ggdag</strong> for causal diagrams, and later <strong>rdrobust</strong>, <strong>rddensity</strong>, and <strong>binsreg</strong> (regression discontinuity), <strong>did</strong> (staggered difference-in-differences), and <strong>Synth</strong> (synthetic control). Use the tidyverse for data and plots, not the book’s base-R idioms.</li>
+<strong>Packages.</strong> Follow the book’s R code, updated to current packages: <strong>fixest</strong> for every regression (<code>feols()</code>, and <code>etable()</code> to compare models side by side), <strong>causaldata</strong> for data, <strong>dagitty</strong> and <strong>ggdag</strong> for causal diagrams, and later <strong>rdrobust</strong> and <strong>rddensity</strong> (regression discontinuity), <strong>did</strong> and <strong>bacondecomp</strong> (staggered difference-in-differences), <strong>MatchIt</strong> (matching), and <strong>Synth</strong> (synthetic control); <strong>binsreg</strong> is only mentioned in a drop. Use the tidyverse for data and plots, not the book’s base-R idioms.</li>
 <li>
 <strong>Regression output.</strong> Print the <code>feols()</code> object or an <code>etable()</code> of several, as the book’s R code does, rather than <code>broom</code> tables. Use heteroskedasticity-robust standard errors (<code>vcov = "hetero"</code>) where the book uses robust ones, and cluster where the design does (<code>cluster = ~villnum</code> in the HIV experiment). Answers do not round fixest output, so drops quote it as printed.</li>
 <li>
-<strong>Data</strong> comes from <strong>causaldata</strong> where it has the dataset; students read its help page once (<code><a href="https://rdrr.io/pkg/causaldata/man/thornton_hiv.html" class="external-link">?causaldata::thornton_hiv</a></code>). A dataset found only in the book’s repository is saved in the tutorial’s <code>data/</code> (as CSV, trimmed to the columns used if large), with its source and license in <code>data/README.txt</code> and a line in <code>inst/COPYRIGHTS</code>. Neither finished tutorial ships data.</li>
+<strong>Data</strong> comes from <strong>causaldata</strong> where it has the dataset; students read its help page once (<code><a href="https://rdrr.io/pkg/causaldata/man/thornton_hiv.html" class="external-link">?causaldata::thornton_hiv</a></code>). A dataset found only in the book’s repository is saved in the tutorial’s <code>data/</code> (as CSV, trimmed to the columns used if large), with its source and license in <code>data/README.txt</code> and a line in <code>inst/COPYRIGHTS</code>. Two tutorials ship data: <code>instrumental-variables</code> (<code>fulton.csv</code>) and <code>regression-discontinuity</code> (<code>hansen_dwi.csv.gz</code>).</li>
 <li>
 <strong>Simulations.</strong> The chapters lean on simulations with made-up numbers; we use them as the chapter does. Each is made in its own data chunk, the prompt gives the seed, the size, the equations, and the order of the draws, and the chunk ends with “The rest of this section uses <code>&lt;name&gt;</code>. If your numbers differ from ours, replace your code with ours.” Use the seed in the book’s R code. Our numbers differ from the book’s tables, which come from Stata, so drops quote only our output.</li>
 <li>
@@ -154,12 +154,16 @@
 </ul></div>
 <div class="section level2">
 <h2 id="discoveries-already-made">Discoveries already made<a class="anchor" aria-label="anchor" href="#discoveries-already-made"></a></h2>
-<p>A later tutorial must end its topics on findings not listed here. Add each tutorial’s findings when it is finished.</p>
+<p>A tutorial must end its topics on findings not listed here. Only Chapters 3 and 4 are recorded; the findings of Chapters 5 to 11 are in their tutorials’ drops.</p>
 <ul><li>
 <strong>Chapter 3.</strong> Perfect Doctor (seed 20200403, 100,000 patients): ATE 0.585 years, 54.1% of patients helped, ATT 4.72, ATU -4.28, SDO 0.226, selection bias -4.50, heterogeneity bias 4.14. Bad Doctor (first 50,000 ventilated): selection bias 0.0337, SDO 0.600. Thornton HIV: 2,834 people with known incentive and outcome; 78.9% with an incentive learned their result against 33.9% without, a gap of 0.452 (clustered SE 0.0227); 1,000 shuffles (seed 2024) never exceed 0.070 in absolute value, so p = 0.</li>
 <li>
 <strong>Chapter 4.</strong> College (seed 1000, 10,000 people): no controls 2.760, parental education 2.396, income 2.000, both 1.998, background and parental education 2.504, against a true 2; the only adjustment set is {I}. Movie stars (seed 3444, 2,500 people, top 15% by beauty plus talent): 375 stars, cutoff 1.39, correlation -0.0188 overall, -0.238 among non-stars, -0.672 among stars; talent coefficient -0.0188 alone and -0.2886 controlling for stardom. Discrimination (seed 123, 10,000 people): female coefficient -3.066 alone, +0.5866 controlling for occupation, -1.050 adding ability.</li>
 </ul></div>
+<div class="section level2">
+<h2 id="packages-in-suggests">Packages in Suggests<a class="anchor" aria-label="anchor" href="#packages-in-suggests"></a></h2>
+<p>DESCRIPTION’s <code>Suggests</code> now lists every package the nine tutorials use, and no others: <strong>bacondecomp</strong> (Chapter 10, the Bacon decomposition), <strong>causaldata</strong> (Chapters 3, 5, 7, 8, 9, and 11), <strong>dagitty</strong> and <strong>ggdag</strong> (Chapter 4), <strong>did</strong> (Chapter 10, Callaway and Sant’Anna), <strong>fixest</strong> (every tutorial but Chapter 11), <strong>MatchIt</strong> (Chapter 5, matching), <strong>rddensity</strong> and <strong>rdrobust</strong> (Chapter 6), <strong>scales</strong> (Chapters 3, 5, 6, 7, and 11, for axis labels), <strong>Synth</strong> (Chapter 11), and <strong>tidyverse</strong> (all nine), besides <strong>knitr</strong>, <strong>quarto</strong>, and <strong>testthat</strong> for the package itself. The versions of the six new packages were not recorded when the tutorials were written; record them in <em>Language and versions</em> the next time the tutorials are checked with them installed.</p>
+</div>
 <div class="section level2">
 <h2 id="departures-from-the-guide">Departures from the guide<a class="anchor" aria-label="anchor" href="#departures-from-the-guide"></a></h2>
 <p>Record any departure here: name the rule, say what this package does instead, and why. Mark a known gap that is not yet fixed <em>not yet done</em>.</p>
@@ -171,6 +175,14 @@
 <strong>Tutorials follow an edition in progress.</strong> Chapter pages may change after a tutorial is written; re-check the link and the chapter’s section titles when revising.</li>
 <li>
 <strong>The book’s Stata numbers are not ours.</strong> R and Stata draw different random numbers from the same seed, so simulated results differ from the book’s tables; drops never quote the book’s numbers.</li>
+<li>
+<strong>Chapter 8 uses <code><a href="https://rdrr.io/pkg/causaldata/man/adult_services.html" class="external-link">causaldata::adult_services</a></code> with 8 regressors,</strong> not the book’s 25, and ships no data file.</li>
+<li>
+<strong>Chapter 10 runs the Bacon decomposition on cohort-by-year means</strong> rather than on every firm, for speed.</li>
+<li>
+<strong>Chapter 11’s placebo loop uses lagged outcomes only, with equal weights,</strong> rather than fitting importance weights for every placebo, so its p-value (7 of 51, 0.137) differs from the book’s.</li>
+<li>
+<strong>Chapter 6 ships Hansen’s data as a gzip CSV with six columns</strong> (<code>bac1</code>, <code>recidivism</code>, <code>male</code>, <code>white</code>, <code>aged</code>, <code>acc</code>) instead of the 12-column <code>.dta</code>.</li>
 </ul></div>
 </div>
 

@@ -70,13 +70,13 @@ Chapter by chapter (every link points to the second edition):
 | 2 | [Which Causal Inference?](https://mixtape.scunning.com/02-Which_Causal_Inference.html) (history) | 2nd | none: no data, see departures |
 | 3 | [Potential Outcomes and Randomization](https://mixtape.scunning.com/03-Potential_Outcomes_and_Randomization.html) | 2nd | `potential-outcomes` |
 | 4 | [Directed Acyclic Graphs](https://mixtape.scunning.com/04-Directed_Acyclical_Graphs.html) | 2nd | `directed-acyclic-graphs` |
-| 5 | [Unconfoundedness](https://mixtape.scunning.com/05-Causal_Cross_Sectional_Designs.html) | 2nd | planned |
-| 6 | [Regression Discontinuity](https://mixtape.scunning.com/06-Regression_Discontinuity.html) | 2nd | planned |
-| 7 | [Instrumental Variables](https://mixtape.scunning.com/07-Instrumental_Variables.html) | 2nd | planned |
-| 8 | [Causal Panel Designs](https://mixtape.scunning.com/08-Panel_Data.html) | 2nd | planned |
-| 9 | [Difference-in-Differences Fundamentals](https://mixtape.scunning.com/09-Difference_in_Differences.html) | 2nd | planned |
-| 10 | [Complex Diff-in-Diff Designs](https://mixtape.scunning.com/10-Complex_Diff_in_Diff.html) | 2nd | planned |
-| 11 | [Synthetic Control](https://mixtape.scunning.com/11-Synthetic_Control.html) | 2nd | planned |
+| 5 | [Unconfoundedness](https://mixtape.scunning.com/05-Causal_Cross_Sectional_Designs.html) | 2nd | `unconfoundedness` |
+| 6 | [Regression Discontinuity](https://mixtape.scunning.com/06-Regression_Discontinuity.html) | 2nd | `regression-discontinuity` |
+| 7 | [Instrumental Variables](https://mixtape.scunning.com/07-Instrumental_Variables.html) | 2nd | `instrumental-variables` |
+| 8 | [Causal Panel Designs](https://mixtape.scunning.com/08-Panel_Data.html) | 2nd | `panel-data` |
+| 9 | [Difference-in-Differences Fundamentals](https://mixtape.scunning.com/09-Difference_in_Differences.html) | 2nd | `difference-in-differences` |
+| 10 | [Complex Diff-in-Diff Designs](https://mixtape.scunning.com/10-Complex_Diff_in_Diff.html) | 2nd | `complex-diff-in-diff` |
+| 11 | [Synthetic Control](https://mixtape.scunning.com/11-Synthetic_Control.html) | 2nd | `synthetic-control` |
 
 **License: none stated.** No page of either edition’s site (home,
 chapters, acknowledgements, errata) carries a license, a copyright
@@ -101,7 +101,7 @@ Check every tutorial with
 `<chapter.txt>` comes from `tools/page2txt.py`. It lists every run of
 eight or more words the tutorial shares with the chapter, skipping code,
 LaTeX, and italic titles of cited works. Every run it marks `COPIED`
-must be rewritten. Both tutorials so far report zero.
+must be rewritten. All nine tutorials were checked this way.
 
 ## What this package sets
 
@@ -123,10 +123,12 @@ must be rewritten. Both tutorials so far report zero.
 - **Packages.** Follow the book’s R code, updated to current packages:
   **fixest** for every regression (`feols()`, and `etable()` to compare
   models side by side), **causaldata** for data, **dagitty** and
-  **ggdag** for causal diagrams, and later **rdrobust**, **rddensity**,
-  and **binsreg** (regression discontinuity), **did** (staggered
-  difference-in-differences), and **Synth** (synthetic control). Use the
-  tidyverse for data and plots, not the book’s base-R idioms.
+  **ggdag** for causal diagrams, and later **rdrobust** and
+  **rddensity** (regression discontinuity), **did** and **bacondecomp**
+  (staggered difference-in-differences), **MatchIt** (matching), and
+  **Synth** (synthetic control); **binsreg** is only mentioned in a
+  drop. Use the tidyverse for data and plots, not the book’s base-R
+  idioms.
 - **Regression output.** Print the `feols()` object or an `etable()` of
   several, as the book’s R code does, rather than `broom` tables. Use
   heteroskedasticity-robust standard errors (`vcov = "hetero"`) where
@@ -139,7 +141,8 @@ must be rewritten. Both tutorials so far report zero.
   A dataset found only in the book’s repository is saved in the
   tutorial’s `data/` (as CSV, trimmed to the columns used if large),
   with its source and license in `data/README.txt` and a line in
-  `inst/COPYRIGHTS`. Neither finished tutorial ships data.
+  `inst/COPYRIGHTS`. Two tutorials ship data: `instrumental-variables`
+  (`fulton.csv`) and `regression-discontinuity` (`hansen_dwi.csv.gz`).
 - **Simulations.** The chapters lean on simulations with made-up
   numbers; we use them as the chapter does. Each is made in its own data
   chunk, the prompt gives the seed, the size, the equations, and the
@@ -204,8 +207,9 @@ must be rewritten. Both tutorials so far report zero.
 
 ## Discoveries already made
 
-A later tutorial must end its topics on findings not listed here. Add
-each tutorial’s findings when it is finished.
+A tutorial must end its topics on findings not listed here. Only
+Chapters 3 and 4 are recorded; the findings of Chapters 5 to 11 are in
+their tutorials’ drops.
 
 - **Chapter 3.** Perfect Doctor (seed 20200403, 100,000 patients): ATE
   0.585 years, 54.1% of patients helped, ATT 4.72, ATU -4.28, SDO 0.226,
@@ -224,6 +228,21 @@ each tutorial’s findings when it is finished.
   and -0.2886 controlling for stardom. Discrimination (seed 123, 10,000
   people): female coefficient -3.066 alone, +0.5866 controlling for
   occupation, -1.050 adding ability.
+
+## Packages in Suggests
+
+DESCRIPTION’s `Suggests` now lists every package the nine tutorials use,
+and no others: **bacondecomp** (Chapter 10, the Bacon decomposition),
+**causaldata** (Chapters 3, 5, 7, 8, 9, and 11), **dagitty** and
+**ggdag** (Chapter 4), **did** (Chapter 10, Callaway and Sant’Anna),
+**fixest** (every tutorial but Chapter 11), **MatchIt** (Chapter 5,
+matching), **rddensity** and **rdrobust** (Chapter 6), **scales**
+(Chapters 3, 5, 6, 7, and 11, for axis labels), **Synth** (Chapter 11),
+and **tidyverse** (all nine), besides **knitr**, **quarto**, and
+**testthat** for the package itself. The versions of the six new
+packages were not recorded when the tutorials were written; record them
+in *Language and versions* the next time the tutorials are checked with
+them installed.
 
 ## Departures from the guide
 
@@ -247,3 +266,14 @@ instead, and why. Mark a known gap that is not yet fixed *not yet done*.
 - **The book’s Stata numbers are not ours.** R and Stata draw different
   random numbers from the same seed, so simulated results differ from
   the book’s tables; drops never quote the book’s numbers.
+- **Chapter 8 uses
+  [`causaldata::adult_services`](https://rdrr.io/pkg/causaldata/man/adult_services.html)
+  with 8 regressors,** not the book’s 25, and ships no data file.
+- **Chapter 10 runs the Bacon decomposition on cohort-by-year means**
+  rather than on every firm, for speed.
+- **Chapter 11’s placebo loop uses lagged outcomes only, with equal
+  weights,** rather than fitting importance weights for every placebo,
+  so its p-value (7 of 51, 0.137) differs from the book’s.
+- **Chapter 6 ships Hansen’s data as a gzip CSV with six columns**
+  (`bac1`, `recidivism`, `male`, `white`, `aged`, `acc`) instead of the
+  12-column `.dta`.

@@ -63,59 +63,59 @@
 <td><a href="https://mixtape.scunning.com/05-Causal_Cross_Sectional_Designs.html" class="external-link">Ch 5</a></td>
 <td>Subclassification: first-class passage and survival on the Titanic, stratified by age and sex, with ATE and ATT weights (<code><a href="https://rdrr.io/pkg/causaldata/man/titanic.html" class="external-link">causaldata::titanic</a></code>)</td>
 <td>Matching and propensity scores: the NSW experimental benchmark against CPS controls, logit propensity scores, trimming, inverse probability weights, nearest-neighbor matching (<code><a href="https://rdrr.io/pkg/causaldata/man/nsw_mixtape.html" class="external-link">causaldata::nsw_mixtape</a></code>, <code><a href="https://rdrr.io/pkg/causaldata/man/cps_mixtape.html" class="external-link">causaldata::cps_mixtape</a></code>; MatchIt)</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>6</td>
 <td><code>regression-discontinuity</code></td>
 <td>Regression Discontinuity</td>
 <td><a href="https://mixtape.scunning.com/06-Regression_Discontinuity.html" class="external-link">Ch 6</a></td>
 <td>Checking the design: the 0.08 blood-alcohol cutoff, heaping, the density test, covariate balance (<code>hansen_dwi.dta</code>, 9.5 MB, from Cunningham’s causal-inference-class repo; rddensity)</td>
 <td>Estimating the jump in recidivism: local linear fits, bandwidths, binned plots (same data; rdrobust, binsreg)</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>7</td>
 <td><code>instrumental-variables</code></td>
 <td>Instrumental Variables</td>
 <td><a href="https://mixtape.scunning.com/07-Instrumental_Variables.html" class="external-link">Ch 7</a></td>
 <td>The Wald estimator and 2SLS: college proximity and the return to schooling (<code><a href="https://rdrr.io/pkg/causaldata/man/close_college.html" class="external-link">causaldata::close_college</a></code>, Card 1995; fixest IV)</td>
 <td>Weak instruments: stormy weather and fish prices at the Fulton market, first-stage F and weak-IV-robust inference (<code>Fulton.dta</code>, 16 KB, repo)</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>8</td>
 <td><code>panel-data</code></td>
 <td>Causal Panel Designs</td>
 <td><a href="https://mixtape.scunning.com/08-Panel_Data.html" class="external-link">Ch 8</a></td>
-<td>Pooled OLS against fixed effects: sex workers’ hourly prices and unprotected sex (<code>sasp_panel.dta</code>, 180 KB, repo)</td>
+<td>Pooled OLS against fixed effects: sex workers’ hourly prices and unprotected sex (<code><a href="https://rdrr.io/pkg/causaldata/man/adult_services.html" class="external-link">causaldata::adult_services</a></code>, 8 regressors)</td>
 <td>The within transformation by hand: demeaning reproduces the fixed-effects estimate, and what time-invariant confounders it removes (same data)</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>9</td>
 <td><code>difference-in-differences</code></td>
 <td>Difference-in-Differences Fundamentals</td>
 <td><a href="https://mixtape.scunning.com/09-Difference_in_Differences.html" class="external-link">Ch 9</a></td>
 <td>Four averages and three subtractions: the 2x2 estimate equals the interaction regression (simulation, seed 20200403, from the chapter)</td>
 <td>Castle doctrine laws and homicide: two-way fixed effects, an event study, and a falsification outcome (<code><a href="https://rdrr.io/pkg/causaldata/man/castle.html" class="external-link">causaldata::castle</a></code>)</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>10</td>
 <td><code>complex-diff-in-diff</code></td>
 <td>Complex Diff-in-Diff Designs</td>
 <td><a href="https://mixtape.scunning.com/10-Complex_Diff_in_Diff.html" class="external-link">Ch 10</a></td>
 <td>Triple differences: a simulated event study where parallel trends fail for the double difference (simulation, seed 20200403, from the chapter)</td>
 <td>Staggered adoption: TWFE against Callaway and Sant’Anna on simulated staggered data built from the chapter’s equations, with the Bacon decomposition (did, bacondecomp)</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>11</td>
 <td><code>synthetic-control</code></td>
 <td>Synthetic Control</td>
 <td><a href="https://mixtape.scunning.com/11-Synthetic_Control.html" class="external-link">Ch 11</a></td>
 <td>Texas prison expansion and Black male incarceration: donor weights and the synthetic Texas (<code><a href="https://rdrr.io/pkg/causaldata/man/texas.html" class="external-link">causaldata::texas</a></code>; Synth)</td>
 <td>Placebo inference: in-space placebos and the ratio of post- to pre-treatment fit, coded by hand (same data)</td>
-<td>planned</td>
+<td>done</td>
 </tr></tbody></table><div class="section level2">
-<h2 id="notes-for-later-tutorials">Notes for later tutorials<a class="anchor" aria-label="anchor" href="#notes-for-later-tutorials"></a></h2>
+<h2 id="notes">Notes<a class="anchor" aria-label="anchor" href="#notes"></a></h2>
 <ul><li>
 <strong>No data, no code.</strong> Chapters 1 and 2 only (see above). Every planned chapter has a dataset and R code.</li>
 <li>
-<strong>Data to ship.</strong> Chapters 6, 7, and 8 need files from outside causaldata: <code>hansen_dwi.dta</code> (9.5 MB; save the columns used as CSV), <code>Fulton.dta</code>, and <code>sasp_panel.dta</code>. The chapter’s other IV example, <code>judge_fe.dta</code> (58 MB), and Chapter 10’s <code>brazil.dta</code> (40 MB) are too big to ship and are not used. Chapter 10’s <code>baker.dta</code> (5.3 MB) is itself simulated, so we simulate our own instead.</li>
+<strong>Data shipped.</strong> Chapters 6 and 7 ship files from outside causaldata: <code>hansen_dwi.csv.gz</code> (six columns of <code>hansen_dwi.dta</code>, 9.5 MB as .dta, 0.76 MB as gzip CSV) and <code>fulton.csv</code> (all of <code>Fulton.dta</code>). Chapter 8 ships nothing: it uses <code><a href="https://rdrr.io/pkg/causaldata/man/adult_services.html" class="external-link">causaldata::adult_services</a></code> in place of <code>sasp_panel.dta</code>. The chapter’s other IV example, <code>judge_fe.dta</code> (58 MB), and Chapter 10’s <code>brazil.dta</code> (40 MB) are too big to ship and are not used. Chapter 10’s <code>baker.dta</code> (5.3 MB) is itself simulated, so we simulate our own instead.</li>
 <li>
 <strong>Heavy chapters.</strong> Chapters 5 (44,000 words) and 10 (50,000 words) cover far more than two topics; the plan picks the core of each and leaves the rest (bias-corrected matching, coarsened exact matching; doubly robust DiD, Sun and Abraham, de Chaisemartin and D’Haultfoeuille, imputation, HonestDiD) to drops. Splitting either into two tutorials is possible and would shift later orderings, so decide before Chapter 5 is written.</li>
 <li>
-<strong>Packages to add to Suggests as tutorials arrive:</strong> MatchIt (5), rdrobust, rddensity, binsreg (6), haven (6 to 8), did, bacondecomp (10), Synth (11). augsynth, which Chapter 11 also uses, is not on CRAN, so it stays out.</li>
+<strong>Packages added to Suggests:</strong> MatchIt (5), rdrobust and rddensity (6), did and bacondecomp (10), Synth (11). binsreg and haven turned out not to be needed. augsynth, which Chapter 11 also uses, is not on CRAN, so it stays out.</li>
 <li>
 <strong>Render time.</strong> Synth’s optimizer and did’s bootstrap can take tens of seconds; cut iterations if needed and say so in a drop.</li>
 </ul></div>
