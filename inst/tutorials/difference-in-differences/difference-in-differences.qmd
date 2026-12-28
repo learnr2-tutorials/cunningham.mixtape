@@ -1,0 +1,1136 @@
+---
+title: "Difference-in-Differences Fundamentals"
+subtitle: "Four averages and three subtractions, parallel trends, no anticipation, event studies, and falsification tests, with a simulated panel of firms and state castle doctrine laws."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 9
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 9: Difference-in-Differences Fundamentals](https://mixtape.scunning.com/09-Difference_in_Differences.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You will learn how four averages and three subtractions estimate a causal effect, what the parallel trends and no anticipation assumptions demand, and how an event study and a falsification test weigh the evidence, using a simulated panel of firms and the castle doctrine laws that many states passed in the 2000s. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `difference-in-differences`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Difference-in-Differences Fundamentals"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named difference-in-differences. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Difference-in-Differences Fundamentals\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+The design is older than economics. In the 1850s John Snow compared cholera deaths before and after one London water company moved its intake pipe upstream with deaths among households served by a company that had not, and his figures imply 97 fewer deaths per 10,000 households.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, **[fixest](https://lrberge.github.io/fixest/)**, and **[causaldata](https://nickch-k.github.io/causaldata/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, fixest, and causaldata, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+```
+
+###
+
+The name itself comes from Orley Ashenfelter, a Princeton labor economist who studied job training programs for the federal government in the 1970s. He described his panel regressions to officials as a difference in differences because the plain phrase said exactly what the numbers did.
+
+## Four averages and three subtractions
+
+The chapter simulates 1,000 firms, 25 in each of 40 states, followed from 1990 to 1993. Half of them are treated from 1991 on, and because we build both potential outcomes, we can check each estimate against the true effect.
+
+### Exercise 1
+
+Add a chunk that sets the seed to 20200403 and makes `firms`, a tibble of 1,000 firms numbered 1 to 1,000, 25 to a state in states 1 to 40, each with a firm effect drawn uniformly between 0 and 5. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that sets the seed to 20200403 and makes firms, a tibble of 1,000 firms numbered 1 to 1,000, 25 to a state in states 1 to 40, each with a firm effect drawn uniformly between 0 and 5. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-1-answer
+#| echo: true
+set.seed(20200403)
+
+firms <- tibble(
+  firm = 1:1000,
+  state = rep(1:40, each = 25),
+  firm_effect = runif(1000, min = 0, max = 5)
+)
+
+firms
+```
+
+###
+
+The firm effect is a permanent difference between firms, the same in every year. A diff-in-diff never needs to measure it, because subtracting a firm's own earlier outcome removes it.
+
+### Exercise 2
+
+In the same chunk, give each firm four rows, one for each year from 1990 to 1993, sorted by firm and then year. Add `e`, a standard normal draw for each of the 4,000 rows, and `y0`, the firm effect plus the year minus 1989 plus `e`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-2
+#| echo: false
+learnr2::question(
+  "In the same chunk, give each firm four rows, one for each year from 1990 to 1993, sorted by firm and then year. Add e, a standard normal draw for each of the 4,000 rows, and y0, the firm effect plus the year minus 1989 plus e. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-2-answer
+#| echo: true
+set.seed(20200403)
+
+firms <- tibble(
+  firm = 1:1000,
+  state = rep(1:40, each = 25),
+  firm_effect = runif(1000, min = 0, max = 5)
+) |>
+  cross_join(tibble(year = 1990:1993)) |>
+  mutate(
+    e = rnorm(4000),
+    y0 = firm_effect + year - 1989 + e
+  )
+
+firms
+```
+
+###
+
+`y0` is the untreated potential outcome, $Y^0_{it}$, for firm $i$ in year $t$. Apart from noise it rises by one a year for every firm, a *common constant trend*, under which parallel trends holds however firms are chosen for treatment.
+
+### Exercise 3
+
+In the same chunk, add `treat`, which is 1 for firms 501 to 1,000 and 0 for the rest, `post`, which is 1 from 1991 on, and `d`, which is 1 only for treated firms in the post period. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-3
+#| echo: false
+learnr2::question(
+  "In the same chunk, add treat, which is 1 for firms 501 to 1,000 and 0 for the rest, post, which is 1 from 1991 on, and d, which is 1 only for treated firms in the post period. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-3-answer
+#| echo: true
+set.seed(20200403)
+
+firms <- tibble(
+  firm = 1:1000,
+  state = rep(1:40, each = 25),
+  firm_effect = runif(1000, min = 0, max = 5)
+) |>
+  cross_join(tibble(year = 1990:1993)) |>
+  mutate(
+    e = rnorm(4000),
+    y0 = firm_effect + year - 1989 + e,
+    treat = if_else(firm > 500, 1, 0),
+    post = if_else(year >= 1991, 1, 0),
+    d = treat * post
+  )
+
+firms
+```
+
+###
+
+`treat` marks the group, `post` marks the period, and `d`, their product, marks the one cell that is actually treated. A diff-in-diff needs a group that is never treated and a treated group observed at least once before its treatment starts.
+
+### Exercise 4
+
+In the same chunk, add two realized outcomes: `y_c`, which adds a constant effect of 10 to `y0` whenever `d` is 1, and `y_d`, whose effect grows to 10, 20, and 30 in 1991, 1992, and 1993. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-4
+#| echo: false
+learnr2::question(
+  "In the same chunk, add two realized outcomes: y_c, which adds a constant effect of 10 to y0 whenever d is 1, and y_d, whose effect grows to 10, 20, and 30 in 1991, 1992, and 1993. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-4-answer
+#| echo: true
+set.seed(20200403)
+
+firms <- tibble(
+  firm = 1:1000,
+  state = rep(1:40, each = 25),
+  firm_effect = runif(1000, min = 0, max = 5)
+) |>
+  cross_join(tibble(year = 1990:1993)) |>
+  mutate(
+    e = rnorm(4000),
+    y0 = firm_effect + year - 1989 + e,
+    treat = if_else(firm > 500, 1, 0),
+    post = if_else(year >= 1991, 1, 0),
+    d = treat * post,
+    y_c = y0 + 10 * d,
+    y_d = y0 + 10 * (year - 1990) * d
+  )
+
+firms
+```
+
+The rest of this section uses `firms`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+The switching equation, $Y = D \cdot Y^1 + (1 - D) \cdot Y^0$, makes each realized outcome equal `y0` until a firm is treated. The average effect on the treated, the ATT, is 10 for `y_c` and 20 for `y_d`, the average of 10, 20, and 30.
+
+### Exercise 5
+
+Start a new chunk, below the one that makes `firms`, that shows the average of `y_c` for each combination of `treat` and `post`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes firms, that shows the average of y_c for each combination of treat and post. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-5-answer
+#| echo: true
+firms |>
+  summarize(y = mean(y_c), .by = c(treat, post))
+```
+
+###
+
+These are the four averages. The comparison firms rose from 3.49 to 5.53 with no treatment at all, so the treated firms' rise from 3.50 to 15.5 cannot all be the treatment's doing.
+
+### Exercise 6
+
+Replace the code in that chunk so that it shows a single number: the change in the average of `y_c` for treated firms, from before to after, minus the same change for the comparison firms. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows a single number: the change in the average of y_c for treated firms, from before to after, minus the same change for the comparison firms. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-6-answer
+#| echo: true
+firms |>
+  summarize(
+    did = (mean(y_c[treat == 1 & post == 1]) - mean(y_c[treat == 1 & post == 0])) -
+      (mean(y_c[treat == 0 & post == 1]) - mean(y_c[treat == 0 & post == 0]))
+  )
+```
+
+###
+
+That is the three subtractions, and the result, 9.99, lands close to the true effect of 10. In symbols it is $\widehat{\delta} = (\overline{y}_{T,\text{post}} - \overline{y}_{T,\text{pre}}) - (\overline{y}_{C,\text{post}} - \overline{y}_{C,\text{pre}})$, which the chapter also calls the $2 \times 2$.
+
+### Exercise 7
+
+Replace the code in that chunk so that it regresses `y_c` on `treat`, `post`, and their interaction, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses y_c on treat, post, and their interaction, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-7-answer
+#| echo: true
+feols(y_c ~ treat * post, data = firms, vcov = "hetero")
+```
+
+###
+
+The interaction coefficient, 9.985688, is the $2 \times 2$ exactly, and the other coefficients rebuild the four averages: the intercept, 3.485659, is the comparison firms' average before treatment, and adding `post`, 2.039483, gives their average after. The regression adds nothing to the estimate but a standard error.
+
+### Exercise 8
+
+Replace `y_c` with `y_d` in that regression. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-8
+#| echo: false
+learnr2::question(
+  "Replace y_c with y_d in that regression. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-8-answer
+#| echo: true
+feols(y_d ~ treat * post, data = firms, vcov = "hetero")
+```
+
+###
+
+With effects that grow over time, the interaction is 19.985688, close to the ATT of 20, because one post period averages the three yearly effects. The two estimates miss by the same 0.0143, so something other than the treatment effect is at work in both.
+
+### Exercise 9
+
+Replace the code in that chunk so that it computes the same three subtractions as before, but on `y0`, the outcome that no firm actually lived under after 1990. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it computes the same three subtractions as before, but on y0, the outcome that no firm actually lived under after 1990. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-9-answer
+#| echo: true
+firms |>
+  summarize(
+    bias = (mean(y0[treat == 1 & post == 1]) - mean(y0[treat == 1 & post == 0])) -
+      (mean(y0[treat == 0 & post == 1]) - mean(y0[treat == 0 & post == 0]))
+  )
+```
+
+###
+
+The chapter shows that every $2 \times 2$ equals the ATT plus this *non-parallel trends bias*, the difference between the two groups' changes in $Y^0$, and here 10 plus -0.0143 gives the 9.986 we estimated. The *parallel trends* assumption is that this bias is zero: without treatment, the treated group's average outcome would have changed by the same amount as the comparison group's.
+
+### Exercise 10
+
+In your own words, what is the parallel trends assumption?
+
+```{r}
+#| label: four-averages-and-three-subtractions-10
+#| echo: false
+learnr2::question(
+  "In your own words, what is the parallel trends assumption?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Parallel trends means that, had the treated group not been treated, its average outcome would have changed over time by the same amount as the comparison group's. The two groups may start at different levels, but their untreated paths must move together.
+
+###
+
+Parallel trends can never be checked directly, because the treated group's $Y^0$ after treatment is a counterfactual. Only a simulation like ours shows it, and here the treated and comparison firms' untreated trends differ by just 0.0143.
+
+### Exercise 11
+
+Diff-in-diff also needs *no anticipation*: the treated group's baseline must be untreated. Replace the code in that chunk so that it drops 1990, treats 1991 as the baseline with `post` starting in 1992, and shows the regressions for `y_c` and `y_d` side by side. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-11
+#| echo: false
+learnr2::question(
+  "Diff-in-diff also needs no anticipation: the treated group's baseline must be untreated. Replace the code in that chunk so that it drops 1990, treats 1991 as the baseline with post starting in 1992, and shows the regressions for y_c and y_d side by side. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-11-answer
+#| echo: true
+firms |>
+  filter(year >= 1991) |>
+  mutate(post = if_else(year >= 1992, 1, 0)) |>
+  feols(c(y_c, y_d) ~ treat * post, data = _, vcov = "hetero") |>
+  etable()
+```
+
+###
+
+With an already-treated baseline, the constant effect of 10 vanishes to 0.0368, and the growing effect shrinks to 15.04. The chapter shows why: the estimate becomes the post-period ATT, 10 or 25, minus the baseline ATT, 10 in both cases.
+
+###
+
+The practical rule is to date treatment so that the baseline is clean, counting even a briefly treated year as treated. When people react to a policy as soon as it is announced, the safer baseline is the period before the announcement.
+
+### Exercise 12
+
+Replace the code in that chunk so that it plots, by year, the average of `y_d` for treated firms, the average of `y_d` for comparison firms, and the average of `y0` for treated firms, as three lines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: four-averages-and-three-subtractions-12
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots, by year, the average of y_d for treated firms, the average of y_d for comparison firms, and the average of y0 for treated firms, as three lines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-12-answer
+#| echo: true
+#| fig-alt: "Line plot of three averages from 1990 to 1993, colored by series: comparison, treated, and treated_y0. The comparison and treated_y0 lines lie on top of each other, rising from about 3.5 to 6.5, while the treated line jumps to about 14.5 in 1991 and climbs to about 36.5 by 1993."
+firms |>
+  summarize(
+    treated = mean(y_d[treat == 1]),
+    comparison = mean(y_d[treat == 0]),
+    treated_y0 = mean(y0[treat == 1]),
+    .by = year
+  ) |>
+  pivot_longer(-year, names_to = "series", values_to = "outcome") |>
+  ggplot(aes(x = year, y = outcome, color = series)) +
+  geom_line() +
+  geom_point()
+```
+
+###
+
+The line for the treated firms' $Y^0$ is the counterfactual that real data never show, and here it sits right on top of the comparison firms' line. A diff-in-diff uses the comparison group's path as its stand-in for that missing line.
+
+### Exercise 13
+
+Improve the plot. Name the three lines in words, put the legend below the plot, and mark when treatment begins. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: four-averages-and-three-subtractions-13
+#| echo: false
+learnr2::question(
+  "Improve the plot. Name the three lines in words, put the legend below the plot, and mark when treatment begins. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-averages-and-three-subtractions-13-answer
+#| echo: true
+#| fig-alt: "Line plot of average outcomes from 1990 to 1993 for treated firms, comparison firms, and treated firms had they not been treated, with a dashed vertical line where treatment begins. The comparison firms and the untreated treated firms rise together from about 3.5 to 6.5, so the gap between the treated firms' two lines, about 10, 20, and 30, is the effect of treatment."
+firms |>
+  summarize(
+    `Treated firms` = mean(y_d[treat == 1]),
+    `Comparison firms` = mean(y_d[treat == 0]),
+    `Treated firms without treatment` = mean(y0[treat == 1]),
+    .by = year
+  ) |>
+  pivot_longer(-year, names_to = "series", values_to = "outcome") |>
+  ggplot(aes(x = year, y = outcome, color = series)) +
+  geom_vline(xintercept = 1990.5, linetype = "dashed") +
+  geom_line() +
+  geom_point() +
+  theme_minimal() +
+  theme(legend.position = "bottom") +
+  labs(
+    title = "Average Outcome by Year for Treated and Comparison Firms",
+    subtitle = "Untreated, the treated firms would have tracked the comparison firms, so the gap\nbetween the treated firms' two lines is the growing effect of treatment",
+    x = "Year",
+    y = "Average outcome",
+    color = NULL,
+    caption = "Source: simulation of 1,000 firms from Cunningham, Causal Inference: The Remix, Chapter 9"
+  )
+```
+
+###
+
+The chapter calls this way of seeing a regression *imputing the counterfactual*: the model draws the treated group's missing path by adding the comparison group's change to the treated group's baseline. When the comparison group's path does not run parallel to that missing one, the arithmetic is unchanged but the answer is wrong.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: four-averages-and-three-subtractions-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the average outcome each year for treated firms, for comparison firms, and for treated firms had they not been treated. The comparison firms and the untreated treated firms rise together, while the treated firms pull away after 1990 by about 10, 20, and then 30.
+
+###
+
+Card and Krueger's 1994 study of New Jersey's minimum wage increase, with fast food restaurants in neighboring Pennsylvania as the comparison, made this design famous among economists. Their four averages showed full-time-equivalent employment per restaurant rising 2.76 more in New Jersey than in Pennsylvania, against the fall that a competitive labor market predicts.
+
+### Exercise 15
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Estimate diff-in-diff on simulated firms
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: four-averages-and-three-subtractions-15
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Estimate diff-in-diff on simulated firms In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+3e8a1f2 (HEAD -> main, origin/main) Estimate diff-in-diff on simulated firms
+7c41d09 Create analysis.qmd
+0b9e5a4 Initial commit
+```
+
+###
+
+A comparison group that was itself treated earlier causes a related problem. The chapter shows that the estimate then subtracts the change in that group's own treatment effect, so it is biased whenever those effects grow or shrink over time.
+
+## Castle doctrine and homicide
+
+From 2005 on, many states expanded the *castle doctrine*, allowing people to use lethal force in self-defense outside the home without first trying to retreat. Cheng and Hoekstra (2013) asked whether these laws deterred crime or added homicides.
+
+### Exercise 1
+
+Add a new chunk that prints `castle`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: castle-doctrine-and-homicide-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk that prints castle. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-1-answer
+#| echo: true
+castle
+```
+
+###
+
+Each of the 550 rows is one state in one year, 50 states identified only by the number `sid`, from 2000 to 2010. The outcome the chapter studies is `l_homicide`, the log of homicides per 100,000 people.
+
+### Exercise 2
+
+In the R Terminal, run `?causaldata::castle`. Copy and paste the Description and the Source sections.
+
+```{r}
+#| label: castle-doctrine-and-homicide-2
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?causaldata::castle. Copy and paste the Description and the Source sections.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     This data looks at the impact of castle-doctrine statutes on
+     violent crime. Data from the FBI Uniform Crime Reports Summary
+     files are combined with information on
+     castle-doctrine/stand-your-ground law impementation in different
+     states.
+
+Source:
+
+     Cheng, Cheng, and Mark Hoekstra. 2013. 'Does Strengthening
+     Self-Defense Law Deter Crime or Escalate Violence? Evidence from
+     Expansions to Castle Doctrine.' Journal of Human Resources 48 (3):
+     821–54.
+```
+
+###
+
+The page's Format section is wrong about the size, claiming 19,584 rows and 22 variables where the data have 550 rows and 139 columns. It also never says when each state's law took effect, which every diff-in-diff needs.
+
+### Exercise 3
+
+Replace the code in that chunk so that it finds, for each state, the first year in which `post` is 1, and counts the states by that year, including states that never have one. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: castle-doctrine-and-homicide-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it finds, for each state, the first year in which post is 1, and counts the states by that year, including states that never have one. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-3-answer
+#| echo: true
+castle |>
+  summarize(first_post = first(year[post == 1]), .by = sid) |>
+  count(first_post)
+```
+
+###
+
+Twenty-one states adopted a law in these years, at five different times, and 29 never did. The chapter's $2 \times 2$ uses the largest group, 13 states, but the book dates their laws to 2006, not 2007.
+
+### Exercise 4
+
+Replace the code in that chunk so that it shows `year`, `post`, `lead1`, `lag0`, and `lag1` for state 1. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: castle-doctrine-and-homicide-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows year, post, lead1, lag0, and lag1 for state 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-4-answer
+#| echo: true
+castle |>
+  filter(sid == 1) |>
+  select(year, post, lead1, lag0, lag1)
+```
+
+###
+
+`lag0` puts year 0 of state 1's law, Alabama's, in 2006, yet `post` stays 0 until 2007, because `post` marks only the first full year under a law that took effect partway through 2006. Counting 2006 as untreated would contaminate the baseline, so we follow the chapter and treat these states from 2006 on.
+
+### Exercise 5
+
+Replace the code in that chunk so that it makes `castle_2006`, keeping the 13 states whose first `post` year is 2007 and the states that never adopted. Add `treat`, 1 for the 13 states, and replace `post` with 1 from 2006 on. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: castle-doctrine-and-homicide-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it makes castle_2006, keeping the 13 states whose first post year is 2007 and the states that never adopted. Add treat, 1 for the 13 states, and replace post with 1 from 2006 on. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-5-answer
+#| echo: true
+castle_2006 <- castle |>
+  mutate(first_post = first(year[post == 1]), .by = sid) |>
+  filter(is.na(first_post) | first_post == 2007) |>
+  mutate(
+    treat = if_else(is.na(first_post), 0, 1),
+    post = if_else(year >= 2006, 1, 0)
+  )
+
+castle_2006
+```
+
+The rest of this section uses `castle_2006`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+That leaves 42 states and 462 rows, with the eight states that adopted at other times set aside. Keeping them would mix states treated at different times, which a single $2 \times 2$ cannot handle.
+
+### Exercise 6
+
+Start a new chunk, below the one that makes `castle_2006`, that regresses `l_homicide` on `treat`, `post`, and their interaction, with standard errors clustered by state. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: castle-doctrine-and-homicide-6
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes castle_2006, that regresses l_homicide on treat, post, and their interaction, with standard errors clustered by state. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-6-answer
+#| echo: true
+feols(l_homicide ~ treat * post, data = castle_2006, cluster = ~sid)
+```
+
+###
+
+The interaction, 0.068236, is the chapter's four averages and three subtractions for these states. Because the outcome is a log, it means homicide rose about 7% more in the adopting states, but its standard error, 0.084167, is larger than the estimate.
+
+### Exercise 7
+
+Replace the code in that chunk so that it shows, side by side, that regression and a second one of `l_homicide` on the interaction alone with state and year fixed effects, both clustered by state. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: castle-doctrine-and-homicide-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows, side by side, that regression and a second one of l_homicide on the interaction alone with state and year fixed effects, both clustered by state. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-7-answer
+#| echo: true
+etable(
+  feols(l_homicide ~ treat * post, data = castle_2006, cluster = ~sid),
+  feols(l_homicide ~ treat:post | sid + year, data = castle_2006, cluster = ~sid)
+)
+```
+
+###
+
+The *two-way fixed effects* (TWFE) model gives the same 0.0682, since with one treatment date and every state observed every year the state and year effects do the work of `treat` and `post`. That equivalence led many to treat diff-in-diff and TWFE as one thing, which stops being true once states adopt at different times.
+
+### Exercise 8
+
+Replace the code in that chunk so that it runs an event study: regress `l_homicide` on `treat` interacted with each year, leaving out 2005 as the baseline, with state and year fixed effects and standard errors clustered by state. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: castle-doctrine-and-homicide-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it runs an event study: regress l_homicide on treat interacted with each year, leaving out 2005 as the baseline, with state and year fixed effects and standard errors clustered by state. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-8-answer
+#| echo: true
+feols(
+  l_homicide ~ i(year, treat, ref = 2005) | sid + year,
+  data = castle_2006,
+  cluster = ~sid
+)
+```
+
+###
+
+Each coefficient is its own $2 \times 2$ comparing one year with 2005, so the 2006 coefficient, 0.107994, is the chapter's estimate from 2005 and 2006 alone. The five years before 2005 run from 0.019 to 0.061, none significant, while 2006 and 2007 jump to 0.108 and 0.160.
+
+###
+
+Small pre-period coefficients show that the two groups moved together before the laws, which is *not* the same as parallel trends afterward. They are indirect evidence, and the chapter shows that a group picked for its low baseline outcome can produce nonzero pre-period coefficients even when parallel trends holds.
+
+### Exercise 9
+
+A *falsification* tests a prediction of some other explanation. Replace the code in that chunk so that it shows side by side the two-way fixed effects regression for three outcomes: `l_homicide`, `l_larceny`, and `l_motor`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: castle-doctrine-and-homicide-9
+#| echo: false
+learnr2::question(
+  "A falsification tests a prediction of some other explanation. Replace the code in that chunk so that it shows side by side the two-way fixed effects regression for three outcomes: l_homicide, l_larceny, and l_motor. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-9-answer
+#| echo: true
+feols(
+  c(l_homicide, l_larceny, l_motor) ~ treat:post | sid + year,
+  data = castle_2006,
+  cluster = ~sid
+) |>
+  etable()
+```
+
+###
+
+A self-defense law should not change larceny or motor vehicle theft, so a rise in either would point to something else happening in these states. Larceny passes this *same group, alternative outcomes* test with 0.0004, but motor vehicle theft rose 0.0940, which is significant and weakens the case that the laws alone raised homicide.
+
+### Exercise 10
+
+Replace the code in that chunk so that it runs the event study for all three outcomes and plots each year's coefficient with its 95% confidence interval, with one panel for each outcome. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: castle-doctrine-and-homicide-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it runs the event study for all three outcomes and plots each year's coefficient with its 95% confidence interval, with one panel for each outcome. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-10-answer
+#| echo: true
+#| fig-alt: "Three panels, for l_homicide, l_larceny, and l_motor, each plotting a coefficient with a 95% confidence interval for every year from 2000 to 2010 except 2005. The l_larceny points sit near zero throughout, while the l_homicide and l_motor points are higher from 2006 on."
+feols(
+  c(l_homicide, l_larceny, l_motor) ~ i(year, treat, ref = 2005) | sid + year,
+  data = castle_2006,
+  cluster = ~sid
+) |>
+  coeftable() |>
+  mutate(year = parse_number(coefficient)) |>
+  ggplot(aes(x = year, y = Estimate)) +
+  geom_pointrange(
+    aes(ymin = Estimate - 1.96 * `Std. Error`, ymax = Estimate + 1.96 * `Std. Error`)
+  ) +
+  facet_wrap(~ lhs)
+```
+
+###
+
+The panels share one y-axis, so larceny's narrow intervals show how much less this crime varies from year to year than homicide. Each panel has no point at 2005, the baseline every other year is measured against.
+
+### Exercise 11
+
+Improve the plot. Name the outcomes in words, add a line at zero, and mark when the laws took effect. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: castle-doctrine-and-homicide-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Name the outcomes in words, add a line at zero, and mark when the laws took effect. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: castle-doctrine-and-homicide-11-answer
+#| echo: true
+#| fig-alt: "Event-study plots for homicide, larceny, and motor vehicle theft, each showing a coefficient and 95% confidence interval for every year from 2000 to 2010 relative to 2005, with a line at zero and a dashed line where the laws took effect. Homicide rises after the laws took effect, but so does motor vehicle theft, which the laws should not touch, while larceny stays flat."
+feols(
+  c(l_homicide, l_larceny, l_motor) ~ i(year, treat, ref = 2005) | sid + year,
+  data = castle_2006,
+  cluster = ~sid
+) |>
+  coeftable() |>
+  mutate(
+    year = parse_number(coefficient),
+    outcome = c(
+      l_homicide = "Homicide",
+      l_larceny = "Larceny",
+      l_motor = "Motor vehicle theft"
+    )[lhs]
+  ) |>
+  ggplot(aes(x = year, y = Estimate)) +
+  geom_hline(yintercept = 0) +
+  geom_vline(xintercept = 2005.5, linetype = "dashed") +
+  geom_pointrange(
+    aes(ymin = Estimate - 1.96 * `Std. Error`, ymax = Estimate + 1.96 * `Std. Error`)
+  ) +
+  facet_wrap(~ outcome) +
+  scale_x_continuous(breaks = c(2001, 2005, 2009)) +
+  theme_minimal() +
+  labs(
+    title = "Crime in 13 Castle Doctrine States Relative to 29 Others, 2000-2010",
+    subtitle = "Homicide rises after the 2006 laws, but so does motor vehicle theft,\nwhich the laws should not affect, while larceny stays flat",
+    x = "Year",
+    y = "Difference in log crime rate relative to 2005",
+    caption = "Source: Cheng and Hoekstra (2013), castle data from the causaldata package"
+  )
+```
+
+###
+
+The chapter prefers this disconnected style, points with whiskers, to joining the intervals into a band. A band appears to narrow toward the baseline, which falsely suggests the estimates there are more precise.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: castle-doctrine-and-homicide-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows, for homicide, larceny, and motor vehicle theft, how much more each crime changed in the 13 states that passed castle doctrine laws in 2006 than in the 29 states that never did, year by year, relative to 2005. Homicide rises after the laws, but motor vehicle theft rises too, while larceny stays flat.
+
+###
+
+The chapter compares a diff-in-diff to a prosecutor's case, in which the estimate is only the accusation. The evidence is the rest: proof the policy had bite, an event study, falsifications, and a plausible mechanism, which Miller, Johnson, and Wherry (2021) supply in their study of Medicaid expansion and mortality.
+
+## Summary
+
+This tutorial covered [Chapter 9: Difference-in-Differences Fundamentals](https://mixtape.scunning.com/09-Difference_in_Differences.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You have learned how four averages and three subtractions estimate a causal effect, what the parallel trends and no anticipation assumptions demand, and how an event study and a falsification test weigh the evidence, using a simulated panel of firms and the castle doctrine laws that many states passed in the 2000s.
+
+For the study behind the castle data, read Cheng Cheng and Mark Hoekstra's article, ["Does Strengthening Self-Defense Law Deter Crime or Escalate Violence? Evidence from Expansions to Castle Doctrine"](https://doi.org/10.3368/jhr.48.3.821), in the *Journal of Human Resources*. For a modern guide to the whole method, read ["Difference-in-Differences Designs: A Practitioner's Guide"](https://doi.org/10.1257/jel.20251650) by Baker, Callaway, Cunningham, Goodman-Bacon, and Sant'Anna, in the *Journal of Economic Literature*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/difference-in-differences/blob/main/analysis.qmd
+```
+
+###
+
+Bertrand, Duflo, and Mullainathan (2004) showed that diff-in-diff studies with many years of state data report standard errors that are far too small, because a state's outcomes are correlated from one year to the next. Clustering by state, as we did, is the usual remedy, though it too can fail when only a handful of states are treated.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/difference-in-differences/
+```
+
+###
+
+How units come to be treated decides whether parallel trends is plausible. Treatment chosen on permanent traits, or on a baseline outcome, leaves parallel trends intact, but people who pick treatment because they foresee it will help them, the Perfect Doctor of Chapter 3, can break it.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "difference-in-differences")
+```

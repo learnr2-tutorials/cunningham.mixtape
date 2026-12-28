@@ -1,0 +1,1290 @@
+---
+title: "Complex Diff-in-Diff Designs"
+subtitle: "Triple differences, staggered adoption, the Bacon decomposition, and the Callaway and Sant'Anna estimator, with simulated earnings and a simulated panel of firms."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 10
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(fixest)
+library(did)
+library(bacondecomp)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 10: Complex Diff-in-Diff Designs](https://mixtape.scunning.com/10-Complex_Diff_in_Diff.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You will learn how a triple difference rescues a diff-in-diff whose parallel trends fail, why two-way fixed effects can get even the sign wrong when units adopt a treatment at different times, and how the Callaway and Sant'Anna estimator builds its answer from clean comparisons, using simulated earnings and a simulated panel of firms. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `complex-diff-in-diff`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Complex Diff-in-Diff Designs"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named complex-diff-in-diff. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Complex Diff-in-Diff Designs\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Parallel trends can fail before any estimate is made, through the sample itself. Hong (2013) compared music spending by households with and without internet access around the arrival of Napster, but his survey drew new households each year, and internet users grew older and poorer over the period, which alone could lower their spending.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, **[fixest](https://lrberge.github.io/fixest/)**, **[did](https://bcallaway11.github.io/did/)**, and **[bacondecomp](https://github.com/evanjflack/bacondecomp)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, fixest, did, and bacondecomp, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fixest)
+library(did)
+library(bacondecomp)
+```
+
+###
+
+When treated and comparison groups differ in traits that drive their untreated trends, the chapter turns to *conditional parallel trends*, which needs parallel trends only among units with the same covariates. Outcome regression, inverse probability weighting, and the doubly robust estimator that combines them all rely on it, while simply adding covariates to a two-way fixed effects regression can fail.
+
+## Triple differences
+
+Gruber (1994) studied state laws that required health insurance to cover childbirth, which made married women of childbearing age more costly to employ. The chapter simulates earnings in 40 states, half of which pass such a mandate in 2015, and builds in a trend that breaks parallel trends for the ordinary diff-in-diff.
+
+### Exercise 1
+
+Add a chunk that sets the seed to 20200403 and makes `workers`, a tibble with one row for every combination of states 1 to 40, cities 1 to 50, worker types 1 to 3, and years 2010 to 2019. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that sets the seed to 20200403 and makes workers, a tibble with one row for every combination of states 1 to 40, cities 1 to 50, worker types 1 to 3, and years 2010 to 2019. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-1-answer
+#| echo: true
+set.seed(20200403)
+
+workers <- expand_grid(
+  state = 1:40,
+  city = 1:50,
+  worker = 1:3,
+  year = 2010:2019
+)
+
+workers
+```
+
+###
+
+Each of the 60,000 rows will hold the earnings of one type of worker in one city in one year. Worker type 2 plays Gruber's married women aged 20 to 40, and types 1 and 3 play his comparison workers, single men of the same ages and workers over 40.
+
+### Exercise 2
+
+In the same chunk, add `experimental`, which is 1 for states 1 to 20, `married_women`, which is 1 for worker type 2, and `treated3`, which is 1 only for married women in experimental states. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-2
+#| echo: false
+learnr2::question(
+  "In the same chunk, add experimental, which is 1 for states 1 to 20, married_women, which is 1 for worker type 2, and treated3, which is 1 only for married women in experimental states. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-2-answer
+#| echo: true
+set.seed(20200403)
+
+workers <- expand_grid(
+  state = 1:40,
+  city = 1:50,
+  worker = 1:3,
+  year = 2010:2019
+) |>
+  mutate(
+    experimental = if_else(state <= 20, 1, 0),
+    married_women = if_else(worker == 2, 1, 0),
+    treated3 = experimental * married_women
+  )
+
+workers
+```
+
+###
+
+Gruber called the states that passed mandates the *experimental* states. A mandate should change the pay only of the group it makes costly, so `treated3` marks the one cell the policy targets, and the other three combinations of state and worker serve as comparisons.
+
+### Exercise 3
+
+In the same chunk, add `baseline`, which is 50,000, 45,000, and 40,000 for worker types 1, 2, and 3, each raised by half in experimental states, and `trend`, which is 2,500, less 500 in experimental states, and less another 500 for married women. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-3
+#| echo: false
+learnr2::question(
+  "In the same chunk, add baseline, which is 50,000, 45,000, and 40,000 for worker types 1, 2, and 3, each raised by half in experimental states, and trend, which is 2,500, less 500 in experimental states, and less another 500 for married women. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-3-answer
+#| echo: true
+set.seed(20200403)
+
+workers <- expand_grid(
+  state = 1:40,
+  city = 1:50,
+  worker = 1:3,
+  year = 2010:2019
+) |>
+  mutate(
+    experimental = if_else(state <= 20, 1, 0),
+    married_women = if_else(worker == 2, 1, 0),
+    treated3 = experimental * married_women,
+    baseline = c(50000, 45000, 40000)[worker] * (1 + 0.5 * experimental),
+    trend = 2500 - 500 * experimental - 500 * married_women
+  )
+
+workers
+```
+
+###
+
+Earnings in experimental states grow by 500 a year less for every kind of worker, so married women there fall behind married women elsewhere even without a mandate. That breaks parallel trends for the ordinary diff-in-diff, and it does so equally for the comparison workers.
+
+### Exercise 4
+
+In the same chunk, add `y0`, the baseline plus the trend times the years since 2010 plus normal noise with standard deviation 1,500. Add `post`, which is 1 from 2015 on, and `earnings`, which is `y0` less 5,000 for `treated3` workers in the post period. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-4
+#| echo: false
+learnr2::question(
+  "In the same chunk, add y0, the baseline plus the trend times the years since 2010 plus normal noise with standard deviation 1,500. Add post, which is 1 from 2015 on, and earnings, which is y0 less 5,000 for treated3 workers in the post period. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-4-answer
+#| echo: true
+set.seed(20200403)
+
+workers <- expand_grid(
+  state = 1:40,
+  city = 1:50,
+  worker = 1:3,
+  year = 2010:2019
+) |>
+  mutate(
+    experimental = if_else(state <= 20, 1, 0),
+    married_women = if_else(worker == 2, 1, 0),
+    treated3 = experimental * married_women,
+    baseline = c(50000, 45000, 40000)[worker] * (1 + 0.5 * experimental),
+    trend = 2500 - 500 * experimental - 500 * married_women,
+    y0 = baseline + trend * (year - 2010) + rnorm(60000, mean = 0, sd = 1500),
+    post = if_else(year >= 2015, 1, 0),
+    earnings = y0 - 5000 * treated3 * post
+  )
+
+workers
+```
+
+The rest of this section uses `workers`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+The mandate cuts the targeted workers' pay by 5,000 a year from 2015 on, so the true ATT is -5,000. Because we built `y0`, we can see what each estimator recovers and how far it misses.
+
+### Exercise 5
+
+Start a new chunk, below the one that makes `workers`, that shows the average of `earnings` for each combination of `married_women`, `experimental`, and `post`, sorted in that order. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes workers, that shows the average of earnings for each combination of married_women, experimental, and post, sorted in that order. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-5-answer
+#| echo: true
+workers |>
+  summarize(
+    earnings = mean(earnings),
+    .by = c(married_women, experimental, post)
+  ) |>
+  arrange(married_women, experimental, post)
+```
+
+###
+
+A triple difference uses all eight of these averages. For married women, earnings rose 2,513 in experimental states, from 70,503 to 73,016, but 10,028 elsewhere, so the ordinary diff-in-diff is about -7,515, half again as large as the true effect.
+
+### Exercise 6
+
+Replace the code in that chunk so that it keeps only married women and regresses `earnings` on `experimental`, `post`, and their interaction, with standard errors clustered by state. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it keeps only married women and regresses earnings on experimental, post, and their interaction, with standard errors clustered by state. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-6-answer
+#| echo: true
+workers |>
+  filter(married_women == 1) |>
+  feols(earnings ~ experimental * post, data = _, cluster = ~state)
+```
+
+###
+
+The interaction, -7,515.56, is the *main* diff-in-diff, and its tiny standard error makes a wrong answer look certain. The extra -2,500 or so is the non-parallel trends bias: 500 a year of slower growth, over the five years that separate the average post year from the average pre year.
+
+### Exercise 7
+
+Replace the code in that chunk so that it runs the same regression on the other workers instead of married women. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it runs the same regression on the other workers instead of married women. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-7-answer
+#| echo: true
+workers |>
+  filter(married_women == 0) |>
+  feols(earnings ~ experimental * post, data = _, cluster = ~state)
+```
+
+###
+
+The mandate does not touch these workers, yet this *placebo* diff-in-diff is -2,514.67, an estimate of the same bias that afflicts the main one. A triple difference needs only the *parallel bias* assumption, that the two diff-in-diffs share the same non-parallel trends bias, and it does not need the placebo estimate to be zero.
+
+### Exercise 8
+
+In your own words, what is the parallel bias assumption?
+
+```{r}
+#| label: triple-differences-8
+#| echo: false
+learnr2::question(
+  "In your own words, what is the parallel bias assumption?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The parallel bias assumption says that the main diff-in-diff and the placebo diff-in-diff are off by the same amount. Both may be biased, but subtracting one from the other removes the shared bias and leaves the treatment effect.
+
+###
+
+If the placebo diff-in-diff were zero, the main diff-in-diff would have been unbiased all along and no triple difference would be needed. A zero placebo estimate is instead a falsification test of the *same outcome, alternative group* kind.
+
+### Exercise 9
+
+Replace the code in that chunk so that it uses all workers and regresses `earnings` on `experimental`, `married_women`, `post`, and all their interactions, with standard errors clustered by state. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it uses all workers and regresses earnings on experimental, married_women, post, and all their interactions, with standard errors clustered by state. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-9-answer
+#| echo: true
+feols(
+  earnings ~ experimental * married_women * post,
+  data = workers,
+  cluster = ~state
+)
+```
+
+###
+
+The three-way interaction, -5,000.89, is the main diff-in-diff minus the placebo one, -7,515.56 minus -2,514.67, so eight averages and seven subtractions. It lands on the true effect of -5,000 because both diff-in-diffs carry the same bias.
+
+###
+
+Gruber's own table worked the same way with log hourly wages. His main diff-in-diff was -0.062, his placebo diff-in-diff for single men and older workers was -0.008, and the triple difference was their difference, -0.054.
+
+### Exercise 10
+
+Replace the code in that chunk so that it runs an event study, separately for married women and for the other workers: regress `earnings` on `experimental` interacted with each year, leaving out 2014, with `experimental` and year fixed effects, clustered by state. Show the two side by side. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it runs an event study, separately for married women and for the other workers: regress earnings on experimental interacted with each year, leaving out 2014, with experimental and year fixed effects, clustered by state. Show the two side by side. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-10-answer
+#| echo: true
+feols(
+  earnings ~ i(year, experimental, ref = 2014) | experimental + year,
+  data = workers,
+  split = ~married_women,
+  cluster = ~state
+) |>
+  etable()
+```
+
+###
+
+Both event studies show the bias directly. Before 2015 the coefficients fall by roughly 500 a year toward the 2014 baseline, from 1,989.3 in 2010 for married women and 1,984.8 for the other workers, a pre-trend that no researcher could ignore.
+
+### Exercise 11
+
+Start a new chunk that runs the triple difference event study: regress `earnings` on `experimental` times `married_women`, plus each year, and each year interacted with `experimental`, with `married_women`, and with `treated3`, leaving out 2014, clustered by state. Show only the `treated3` coefficients. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-11
+#| echo: false
+learnr2::question(
+  "Start a new chunk that runs the triple difference event study: regress earnings on experimental times married_women, plus each year, and each year interacted with experimental, with married_women, and with treated3, leaving out 2014, clustered by state. Show only the treated3 coefficients. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-11-answer
+#| echo: true
+feols(
+  earnings ~ experimental * married_women +
+    i(year, ref = 2014) +
+    i(year, experimental, ref = 2014) +
+    i(year, married_women, ref = 2014) +
+    i(year, treated3, ref = 2014),
+  data = workers,
+  vcov = ~state
+) |>
+  coeftable(keep = "treated3")
+```
+
+###
+
+Each year's `treated3` coefficient is a triple difference between that year and 2014. The pre-period ones now sit near zero, from -125.2 to 57.2, and every post-period one lies within 150 of -5,000.
+
+### Exercise 12
+
+Replace the code in that chunk so that it makes `event_studies`, a tibble with columns `design`, `year`, `estimate`, and `se`, stacking the two event studies from the previous chunk and the `treated3` coefficients of the triple difference. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: triple-differences-12
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it makes event_studies, a tibble with columns design, year, estimate, and se, stacking the two event studies from the previous chunk and the treated3 coefficients of the triple difference. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-12-answer
+#| echo: true
+did_es <- feols(
+  earnings ~ i(year, experimental, ref = 2014) | experimental + year,
+  data = workers,
+  split = ~married_women,
+  cluster = ~state
+) |>
+  coeftable() |>
+  as_tibble() |>
+  mutate(
+    design = if_else(
+      sample == "1",
+      "Diff-in-diff, married women",
+      "Diff-in-diff, other workers"
+    )
+  )
+
+ddd_es <- feols(
+  earnings ~ experimental * married_women +
+    i(year, ref = 2014) +
+    i(year, experimental, ref = 2014) +
+    i(year, married_women, ref = 2014) +
+    i(year, treated3, ref = 2014),
+  data = workers,
+  vcov = ~state
+) |>
+  coeftable(keep = "treated3") |>
+  as_tibble(rownames = "coefficient") |>
+  mutate(design = "Triple difference")
+
+event_studies <- bind_rows(did_es, ddd_es) |>
+  mutate(year = parse_number(coefficient)) |>
+  select(design, year, estimate = Estimate, se = `Std. Error`)
+
+event_studies
+```
+
+###
+
+The 27 rows hold nine coefficients from each design, one for every year but 2014. Stacking the designs in one tibble lets a single plot put them side by side.
+
+### Exercise 13
+
+Replace the code in that chunk so that it plots each year's estimate with its 95% confidence interval, with one panel for each design. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: triple-differences-13
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots each year's estimate with its 95% confidence interval, with one panel for each design. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-13-answer
+#| echo: true
+#| fig-alt: "Three panels of yearly estimates with 95% confidence intervals from 2010 to 2019, without 2014. The two diff-in-diff panels slope steadily downward through the whole period, and the married women panel drops sharply in 2015, while the triple difference panel sits near zero before 2015 and near -5,000 after."
+event_studies |>
+  ggplot(aes(x = year, y = estimate)) +
+  geom_pointrange(aes(ymin = estimate - 1.96 * se, ymax = estimate + 1.96 * se)) +
+  facet_wrap(~ design)
+```
+
+###
+
+The standard errors are so small next to the estimates that the intervals hide behind the points. The problem with the diff-in-diffs is bias, not noise, and more data would only make the wrong answer more precise.
+
+### Exercise 14
+
+Improve the plot. Add a line at zero, a dotted line at the true effect of -5,000, and a mark where the mandate begins. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: triple-differences-14
+#| echo: false
+learnr2::question(
+  "Improve the plot. Add a line at zero, a dotted line at the true effect of -5,000, and a mark where the mandate begins. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: triple-differences-14-answer
+#| echo: true
+#| fig-alt: "Event-study plots for three designs from 2010 to 2019, relative to 2014, with a line at zero, a dotted line at -5,000, and a dashed line where the mandate begins. Both diff-in-diffs fall by about 500 a year throughout, so the one for married women overshoots -5,000 after 2015, while the triple difference sits at zero before the mandate and on the dotted line after it."
+event_studies |>
+  ggplot(aes(x = year, y = estimate)) +
+  geom_hline(yintercept = 0) +
+  geom_hline(yintercept = -5000, linetype = "dotted") +
+  geom_vline(xintercept = 2014.5, linetype = "dashed") +
+  geom_pointrange(aes(ymin = estimate - 1.96 * se, ymax = estimate + 1.96 * se)) +
+  facet_wrap(~ design) +
+  scale_x_continuous(breaks = c(2010, 2014, 2018)) +
+  theme_minimal() +
+  labs(
+    title = "Effect of a Maternity Mandate on Earnings, by Design",
+    subtitle = "Both diff-in-diffs share the same falling pre-trend, so the triple difference\nremoves it and recovers the true effect of -5,000",
+    x = "Year",
+    y = "Difference in earnings relative to 2014",
+    caption = "Source: simulation of earnings in 40 states from Cunningham, Causal Inference: The Remix, Chapter 10"
+  )
+```
+
+###
+
+Showing all three designs together lets a reader see why the triple difference works. The two diff-in-diffs fail in the same way, which is exactly what the parallel bias assumption requires.
+
+### Exercise 15
+
+Describe what this graphic shows.
+
+```{r}
+#| label: triple-differences-15
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows, year by year relative to 2014, three estimates of a mandate's effect on earnings: a diff-in-diff for married women, a diff-in-diff for other workers, and their triple difference. Both diff-in-diffs drift downward before and after 2015, while the triple difference stays at zero until the mandate and then sits at -5,000.
+
+###
+
+Event studies for triple differences are still rare, perhaps because researchers often treat the design as a falsification test rather than a design in its own right. The chapter argues that it deserves the same evidence as any diff-in-diff, including a full event study.
+
+### Exercise 16
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Estimate a triple difference on simulated earnings
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: triple-differences-16
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Estimate a triple difference on simulated earnings In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+5d2c7a9 (HEAD -> main, origin/main) Estimate a triple difference on simulated earnings
+a81f3e6 Create analysis.qmd
+0c4b2d1 Initial commit
+```
+
+###
+
+A triple difference is only one way to rescue a design with doubtful trends. When the worry is that trends diverge only a little, the chapter's sensitivity analysis, from Rambachan and Roth (2023), asks how large a violation of parallel trends would have to be before the conclusion changes.
+
+## Staggered adoption
+
+When units adopt a treatment in different years, a regression with unit and year fixed effects mixes many $2 \times 2$ comparisons, some of them misleading. The chapter's Baker simulation follows 1,000 firms in 40 states from 1980 to 2009, as ten states at a time adopt a tax credit in 1986, 1992, 1998, and 2004.
+
+### Exercise 1
+
+Add a new chunk that sets the seed to 20200403 and makes `baker`, a tibble of 1,000 firms numbered 1 to 1,000, 25 to a state in states 1 to 40, each with a firm effect drawn uniformly between 0 and 5. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk that sets the seed to 20200403 and makes baker, a tibble of 1,000 firms numbered 1 to 1,000, 25 to a state in states 1 to 40, each with a firm effect drawn uniformly between 0 and 5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-1-answer
+#| echo: true
+set.seed(20200403)
+
+baker <- tibble(
+  id = 1:1000,
+  state = rep(1:40, each = 25),
+  firm_effect = runif(1000, min = 0, max = 5)
+)
+
+baker
+```
+
+###
+
+The tax credit is a state policy, so every firm in a state is treated in the same year. A diff-in-diff with differential timing groups units by that year, and each group is called a *cohort*.
+
+### Exercise 2
+
+In the same chunk, add `treat_date`, which is 1986 for the firms in states 1 to 10, 1992 for states 11 to 20, 1998 for states 21 to 30, and 2004 for states 31 to 40. Give each firm one row for each year from 1980 to 2009, and add `treat`, which is 1 from the firm's `treat_date` on. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-2
+#| echo: false
+learnr2::question(
+  "In the same chunk, add treat_date, which is 1986 for the firms in states 1 to 10, 1992 for states 11 to 20, 1998 for states 21 to 30, and 2004 for states 31 to 40. Give each firm one row for each year from 1980 to 2009, and add treat, which is 1 from the firm's treat_date on. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-2-answer
+#| echo: true
+set.seed(20200403)
+
+baker <- tibble(
+  id = 1:1000,
+  state = rep(1:40, each = 25),
+  firm_effect = runif(1000, min = 0, max = 5),
+  treat_date = rep(c(1986, 1992, 1998, 2004), each = 250)
+) |>
+  cross_join(tibble(year = 1980:2009)) |>
+  mutate(treat = if_else(year >= treat_date, 1, 0))
+
+baker
+```
+
+###
+
+Every firm is treated by 2004, so this panel has no never-treated group. Until a cohort adopts, it can serve as a comparison for the cohorts that adopted earlier, and the 2004 cohort plays that role through 2003.
+
+### Exercise 3
+
+In the same chunk, add `te`, a normal draw for each of the 30,000 rows with standard deviation 0.04 and mean 10, 8, 6, or 4 for the 1986, 1992, 1998, and 2004 cohorts. Then add `y0`, the firm effect plus the year minus 1979 plus normal noise with standard deviation 0.25. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-3
+#| echo: false
+learnr2::question(
+  "In the same chunk, add te, a normal draw for each of the 30,000 rows with standard deviation 0.04 and mean 10, 8, 6, or 4 for the 1986, 1992, 1998, and 2004 cohorts. Then add y0, the firm effect plus the year minus 1979 plus normal noise with standard deviation 0.25. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-3-answer
+#| echo: true
+set.seed(20200403)
+
+baker <- tibble(
+  id = 1:1000,
+  state = rep(1:40, each = 25),
+  firm_effect = runif(1000, min = 0, max = 5),
+  treat_date = rep(c(1986, 1992, 1998, 2004), each = 250)
+) |>
+  cross_join(tibble(year = 1980:2009)) |>
+  mutate(
+    treat = if_else(year >= treat_date, 1, 0),
+    te = rnorm(30000, mean = 10 - (treat_date - 1986) / 3, sd = 0.04),
+    y0 = firm_effect + year - 1979 + rnorm(30000, mean = 0, sd = 0.25)
+  )
+
+baker
+```
+
+###
+
+Every firm's `y0` rises by one a year, so parallel trends holds for every pair of firms, not just on average. Nothing in this panel is confounded, which makes what happens next all the more striking.
+
+### Exercise 4
+
+In the same chunk, add two outcomes: `y_c`, which adds `te` to `y0` in every treated year, and `y_d`, which adds `te` times the number of years the firm has been treated, counting its first year as 1. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-4
+#| echo: false
+learnr2::question(
+  "In the same chunk, add two outcomes: y_c, which adds te to y0 in every treated year, and y_d, which adds te times the number of years the firm has been treated, counting its first year as 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-4-answer
+#| echo: true
+set.seed(20200403)
+
+baker <- tibble(
+  id = 1:1000,
+  state = rep(1:40, each = 25),
+  firm_effect = runif(1000, min = 0, max = 5),
+  treat_date = rep(c(1986, 1992, 1998, 2004), each = 250)
+) |>
+  cross_join(tibble(year = 1980:2009)) |>
+  mutate(
+    treat = if_else(year >= treat_date, 1, 0),
+    te = rnorm(30000, mean = 10 - (treat_date - 1986) / 3, sd = 0.04),
+    y0 = firm_effect + year - 1979 + rnorm(30000, mean = 0, sd = 0.25),
+    y_c = y0 + te * treat,
+    y_d = y0 + te * treat * (year - treat_date + 1)
+  )
+
+baker
+```
+
+The rest of this section uses `baker`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+With `y_c`, a cohort's effect is the same in every treated year. With `y_d`, it grows each year, so the 1986 cohort gains about 10 in 1986, 20 in 1987, and 240 by 2009.
+
+### Exercise 5
+
+Start a new chunk, below the one that makes `baker`, that shows the average of `y_c` minus `y0` and of `y_d` minus `y0` across all treated rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes baker, that shows the average of y_c minus y0 and of y_d minus y0 across all treated rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-5-answer
+#| echo: true
+baker |>
+  filter(treat == 1) |>
+  summarize(att_c = mean(y_c - y0), att_d = mean(y_d - y0))
+```
+
+###
+
+These are the true ATTs, 8.00 for the constant effects and 82.0 for the growing ones. Each treated cohort-year counts equally here, because every cohort has 250 firms, so this is what the chapter calls the *simple ATT*.
+
+### Exercise 6
+
+Replace the code in that chunk so that it regresses `y_c` and `y_d` on `treat` with firm and year fixed effects, clustered by state, and shows the two side by side. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses y_c and y_d on treat with firm and year fixed effects, clustered by state, and shows the two side by side. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-6-answer
+#| echo: true
+feols(c(y_c, y_d) ~ treat | id + year, data = baker, cluster = ~state) |>
+  etable()
+```
+
+###
+
+For the growing effects, two-way fixed effects reports -6.702, the wrong sign, in data where every effect is positive and nothing is confounded. Even with constant effects it gives 6.999, not 8, because it weights cohorts treated near the middle of the panel more heavily than those treated near its ends.
+
+### Exercise 7
+
+Replace the code in that chunk so that it averages `y_d` and `treat` for each cohort and year, and then runs the Bacon decomposition of the regression of `y_d` on `treat`, with cohorts as the units and years as the time periods. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it averages y_d and treat for each cohort and year, and then runs the Bacon decomposition of the regression of y_d on treat, with cohorts as the units and years as the time periods. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-7-answer
+#| echo: true
+baker |>
+  summarize(y_d = mean(y_d), treat = mean(treat), .by = c(treat_date, year)) |>
+  bacon(y_d ~ treat, data = _, id_var = "treat_date", time_var = "year")
+```
+
+###
+
+Goodman-Bacon (2021) showed that the TWFE estimate is a weighted average of every $2 \times 2$ between two cohorts. Here the twelve comparisons split evenly: those using a later cohort as the control average 51.8, and those using an earlier, already-treated cohort as the control average -65.2.
+
+###
+
+The comparisons against already-treated cohorts are the *forbidden comparisons*. The control cohort's own effect keeps growing, and subtracting that growth sends estimates such as the 2004 cohort against the 1986 cohort, -106.0, far below zero, even though every true effect is positive.
+
+### Exercise 8
+
+Replace the code in that chunk so that it makes `atts`, the Callaway and Sant'Anna group-time ATTs for `y_d`, using not-yet-treated firms as controls, a universal base period, and standard errors clustered by state. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it makes atts, the Callaway and Sant'Anna group-time ATTs for y_d, using not-yet-treated firms as controls, a universal base period, and standard errors clustered by state. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-8-answer
+#| echo: true
+atts <- att_gt(
+  yname = "y_d",
+  tname = "year",
+  idname = "id",
+  gname = "treat_date",
+  data = baker,
+  control_group = "notyettreated",
+  base_period = "universal",
+  clustervars = "state"
+)
+
+atts
+```
+
+###
+
+Each row is an $ATT(g,t)$, the effect for cohort $g$ in year $t$, estimated by a $2 \times 2$ against firms not yet treated in either year. ATT(1986, 1986) is 10.0105 and ATT(1992, 1995) is 32.0288, almost exactly the true effects of 10 and 32.
+
+###
+
+With a *universal* base period, every estimate compares year $t$ with the year before the cohort adopted, so each cohort shows a zero there, and its pre-period estimates are long differences like those of an ordinary event study. No firm is untreated after 2003, so the package uses the 2004 cohort only as a control and estimates nothing from 2004 on.
+
+### Exercise 9
+
+Start a new chunk that averages `atts` into one overall effect, and then into one effect for each cohort. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-9
+#| echo: false
+learnr2::question(
+  "Start a new chunk that averages atts into one overall effect, and then into one effect for each cohort. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-9-answer
+#| echo: true
+aggte(atts, type = "simple")
+
+aggte(atts, type = "group")
+```
+
+###
+
+The overall effect is 68.3272, and the cohort effects are 94.9899, 51.9925, and 21.0086 for the 1986, 1992, and 1998 cohorts, with an average of 55.997. Every group-time ATT enters with a positive weight, so no aggregate can flip sign the way TWFE did.
+
+### Exercise 10
+
+Replace the code in that chunk so that it shows the true average of `y_d` minus `y0` across treated rows before 2004. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the true average of y_d minus y0 across treated rows before 2004. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-10-answer
+#| echo: true
+baker |>
+  filter(treat == 1, year < 2004) |>
+  summarize(att = mean(y_d - y0))
+```
+
+###
+
+The true average across treated cohort-years before 2004 is 68.3, which the overall Callaway and Sant'Anna estimate matches. It falls short of the full 82.0 because no comparison firms remain after 2003, so the largest, latest effects can never be estimated.
+
+### Exercise 11
+
+Replace the code in that chunk so that it averages `atts` by years since treatment and saves the result as `event_study`, a tibble with columns `event_time`, `estimate`, and `se`, using a standard error of zero at the baseline. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: staggered-adoption-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it averages atts by years since treatment and saves the result as event_study, a tibble with columns event_time, estimate, and se, using a standard error of zero at the baseline. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-11-answer
+#| echo: true
+dynamic <- aggte(atts, type = "dynamic")
+
+event_study <- tibble(
+  event_time = dynamic$egt,
+  estimate = dynamic$att.egt,
+  se = replace_na(dynamic$se.egt, 0)
+)
+
+event_study
+```
+
+###
+
+Each event time averages the group-time ATTs of every cohort observed that many years from adoption, so the estimate at 0 averages the first-year effects of the 1986, 1992, and 1998 cohorts, about 10, 8, and 6. The year before adoption is the baseline, fixed at zero with no uncertainty.
+
+### Exercise 12
+
+Replace the code in that chunk so that it plots each event time's estimate with its 95% confidence interval. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: staggered-adoption-12
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots each event time's estimate with its 95% confidence interval. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-12-answer
+#| echo: true
+#| fig-alt: "Estimates with 95% confidence intervals for event times from -18 to 17. The points sit at zero before event time 0 and then climb steadily to about 180 by event time 17, with visible jumps between event times 5 and 6 and between 11 and 12."
+event_study |>
+  ggplot(aes(x = event_time, y = estimate)) +
+  geom_pointrange(aes(ymin = estimate - 1.96 * se, ymax = estimate + 1.96 * se))
+```
+
+###
+
+The estimates climb by about 8 a year for six years, then jump from 47.99 at event time 5 to 62.97 at event time 6. Nothing happens to the treatment there, because the 1998 cohort, with the smallest effects, simply drops out of the average.
+
+### Exercise 13
+
+Improve the plot. Color each point by the number of cohorts behind it, add a line at zero, and mark where treatment begins. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: staggered-adoption-13
+#| echo: false
+learnr2::question(
+  "Improve the plot. Color each point by the number of cohorts behind it, add a line at zero, and mark where treatment begins. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: staggered-adoption-13-answer
+#| echo: true
+#| fig-alt: "Event-study plot of Callaway and Sant'Anna estimates from 18 years before to 17 years after adoption, with a line at zero and a dashed line where treatment begins, the points colored by whether one, two, or three cohorts stand behind them. Estimates are zero before adoption and rise steadily after it, with jumps at 6 and 12 years where a cohort drops out of the average."
+cohort_counts <- tibble(event_time = atts$t - atts$group) |>
+  count(event_time, name = "cohorts")
+
+event_study |>
+  left_join(cohort_counts, by = "event_time") |>
+  ggplot(aes(x = event_time, y = estimate, color = factor(cohorts))) +
+  geom_hline(yintercept = 0) +
+  geom_vline(xintercept = -0.5, linetype = "dashed") +
+  geom_pointrange(aes(ymin = estimate - 1.96 * se, ymax = estimate + 1.96 * se)) +
+  theme_minimal() +
+  theme(legend.position = "bottom") +
+  labs(
+    title = "Callaway and Sant'Anna Event Study of a Staggered Tax Credit",
+    subtitle = "Effects are zero before adoption and grow every year after it, but they\njump wherever a cohort leaves the average",
+    x = "Years since the state adopted the tax credit",
+    y = "Average effect on firm revenue",
+    color = "Cohorts in the average",
+    caption = "Source: simulation of 1,000 firms from Cunningham, Causal Inference: The Remix, Chapter 10"
+  )
+```
+
+###
+
+The chapter warns against reading the far ends of such a plot as the long-run effect for everyone. Those points come from one cohort only, so a balanced window, a few years on each side where every cohort contributes, is the safer summary.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: staggered-adoption-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the Callaway and Sant'Anna estimate of the tax credit's effect on firm revenue for each year before and after a state adopted it. The estimates are zero before adoption and rise steadily after it, with jumps at 6 and 12 years where one fewer cohort is averaged.
+
+###
+
+Callaway and Sant'Anna is one of several fixes that avoid forbidden comparisons. Sun and Abraham (2021) repair the event study regression itself, de Chaisemartin and D'Haultfœuille (2020) allow treatments that switch on and off, and the imputation estimator of Borusyak, Jaravel, and Spiess (2024) predicts each treated unit's untreated outcome from units not yet treated.
+
+## Summary
+
+This tutorial covered [Chapter 10: Complex Diff-in-Diff Designs](https://mixtape.scunning.com/10-Complex_Diff_in_Diff.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You have learned how a triple difference rescues a diff-in-diff whose parallel trends fail, why two-way fixed effects can get even the sign wrong when units adopt a treatment at different times, and how the Callaway and Sant'Anna estimator builds its answer from clean comparisons, using simulated earnings and a simulated panel of firms.
+
+For the decomposition behind the forbidden comparisons, read Andrew Goodman-Bacon's article, ["Difference-in-Differences with Variation in Treatment Timing"](https://doi.org/10.1016/j.jeconom.2021.03.014), in the *Journal of Econometrics*. For the estimator you used, read Brantly Callaway and Pedro Sant'Anna's article, ["Difference-in-Differences with Multiple Time Periods"](https://doi.org/10.1016/j.jeconom.2020.12.001), in the same journal.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/complex-diff-in-diff/blob/main/analysis.qmd
+```
+
+###
+
+The chapter closes with a ten-step checklist for a diff-in-diff study, applied to Brazil's community mental health centers and homicide. Its early steps, choosing the target parameter, counting the units in each cohort, plotting the rollout, and checking covariate balance, all come before looking at a single outcome.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/complex-diff-in-diff/
+```
+
+###
+
+Which average effect to estimate is a choice, not a default. An average over municipalities and an average over people weight the same treatment effects differently, and when effects vary and people sort on them, the two can even take opposite signs.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "complex-diff-in-diff")
+```

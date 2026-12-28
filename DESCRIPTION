@@ -26,8 +26,10 @@ URL: https://learnr2-tutorials.github.io/cunningham.mixtape/, https://github.com
 Imports:
     learnr2
 Suggests:
+    bacondecomp,
     causaldata,
     dagitty,
+    did,
     fixest,
     ggdag,
     knitr,
