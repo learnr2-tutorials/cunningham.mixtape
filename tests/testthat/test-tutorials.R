@@ -160,7 +160,7 @@ test_that("every download URL points at a file in a tutorial's data/", {
   prefix <- "https://github.com/learnr2-tutorials/cunningham.mixtape/raw/refs/heads/main/inst/tutorials/"
   pattern <- paste0("https://[^ )`\"]*",
                     gsub(".", "\\.", "cunningham.mixtape", fixed = TRUE),
-                    "[^ )`\"]*/data/[^ )`\"]+")
+                    "[^ )`\"]*/data/[^ ,)`\"]+")
 
   for (name in tutorial_names()) {
     lines <- tutorial_lines(name)
