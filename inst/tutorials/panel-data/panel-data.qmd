@@ -1,0 +1,1041 @@
+---
+title: "Causal Panel Designs"
+subtitle: "Panel data, pooled OLS, fixed effects, the within transformation, and clustered standard errors, with a panel survey of sex workers' sessions with clients."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 8
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 8: Causal Panel Designs](https://mixtape.scunning.com/08-Panel_Data.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You will learn how observing the same units more than once lets fixed effects remove confounders that never change, why fixed effects and demeaning the data by hand give the same answer, and what fixed effects cannot fix, using a survey that followed sex workers across four sessions with clients. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `panel-data`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Causal Panel Designs"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named panel-data. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Causal Panel Designs\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+*Panel data* follow the same units, such as people, firms, or states, over several periods, as the National Longitudinal Survey of Youth and the Panel Study of Income Dynamics do. A *repeated cross-section*, like the census, takes a fresh sample each time, so it cannot follow anyone.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, **[fixest](https://lrberge.github.io/fixest/)**, and **[causaldata](https://nickch-k.github.io/causaldata/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, fixest, and causaldata, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+```
+
+###
+
+**fixest** absorbs thousands of fixed effects without building a dummy variable for each, and clusters standard errors by the same unit. The book's older R code uses **[plm](https://cran.r-project.org/package=plm)**, the long-standing R package for panel models, which also fits random effects.
+
+## Pooled OLS and fixed effects
+
+In 2008 and 2009, Cunningham and Todd Kendall surveyed several hundred sex workers who found clients on the internet. Besides questions about the worker herself, the survey asked about each of her last few sessions with clients, which makes it a panel of sessions within providers.
+
+### Exercise 1
+
+Add a new chunk that prints `adult_services`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk that prints adult_services. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-1-answer
+#| echo: true
+adult_services
+```
+
+###
+
+Each row is one session, with `id` naming the provider and `session` numbering her recent sessions. Columns ending in `_cl` describe the client, and `lnw`, the outcome, is the log of the hourly price.
+
+### Exercise 2
+
+In the R Terminal, run `?causaldata::adult_services`. Copy and paste the Description and the Source sections.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-2
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?causaldata::adult_services. Copy and paste the Description and the Source sections.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     This data comes from a survey of 700 internet-mediated sex workers
+     in 2008 and 2009, asking the same sex workers standard labor
+     market information over several time periods.
+
+Source:
+
+     Cunningham, Scott, and Todd D. Kendall. 2011. “Prostitution 2.0:
+     The Changing Face of Sex Work.” Journal of Urban Economics 69:
+     273–87.
+
+     Cunningham, Scott, and Todd D. Kendall. 2014. “Examining the Role
+     of Client Reviews and Reputation Within Online Prostitution.” In,
+     edited by Scott Cunningham and Manisha Shah. Vol. Handbook on the
+     Economics of Prostitution. Oxford University Press.
+
+     Cunningham, Scott, and Todd D. Kendall. 2016. “Prostitution Labor
+     Supply and Education.” Review of Economics of the Household.
+     Forthcoming.
+```
+
+###
+
+These are the same 1,787 rows and 31 columns as the file `sasp_panel.dta` that the book's code downloads from its repository. The survey asked about the last five sessions, and the book dropped the fifth because few answered it.
+
+### Exercise 3
+
+Replace the code in that chunk so that it counts the rows for each value of `session`, including missing values. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it counts the rows for each value of session, including missing values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-3-answer
+#| echo: true
+adult_services |>
+  count(session)
+```
+
+###
+
+Fewer providers described each later-numbered session, from 484 for session 1 to 373 for session 4, so the panel is *unbalanced*. Another 60 rows have no session number at all.
+
+### Exercise 4
+
+Replace the code in that chunk so that it shows, for the rows with a missing `session`, how many there are, how many have a known `id` and a known `lnw`, and the average of `unsafe`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows, for the rows with a missing session, how many there are, how many have a known id and a known lnw, and the average of unsafe. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-4-answer
+#| echo: true
+adult_services |>
+  filter(is.na(session)) |>
+  summarize(n = n(), known_id = sum(!is.na(id)), known_lnw = sum(!is.na(lnw)), unsafe = mean(unsafe))
+```
+
+###
+
+None of the 60 rows belongs to a provider or has a price, yet every one records `unsafe` as 0, a value that cannot be a real answer. These are empty records, and a careless average of `unsafe` over all rows would count them as sessions with a condom.
+
+### Exercise 5
+
+Replace the code in that chunk so that it makes `sasp`, keeping only rows with no missing values, then only the providers who still have all four sessions, and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it makes sasp, keeping only rows with no missing values, then only the providers who still have all four sessions, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-5-answer
+#| echo: true
+sasp <- adult_services |>
+  drop_na() |>
+  filter(n() == 4, .by = id)
+
+sasp
+```
+
+The rest of this tutorial uses `sasp`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+That leaves 1,028 rows, the sample in the book's table, and a *balanced panel* in which every provider appears the same number of times. The book drops anyone who skipped a question, which assumes that skipping had nothing to do with prices, an assumption worth stating.
+
+### Exercise 6
+
+Start a new chunk, below the one that makes `sasp`, that shows the number of providers and the number of sessions. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-6
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes sasp, that shows the number of providers and the number of sessions. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-6-answer
+#| echo: true
+sasp |>
+  summarize(providers = n_distinct(id), sessions = n())
+```
+
+###
+
+In the chapter's notation there are $N = 257$ units, each observed for $T = 4$ periods, and the model is $Y_{it} = \delta D_{it} + u_i + \varepsilon_{it}$. Here $i$ is a provider, $t$ one of her sessions, and $u_i$ everything about her that stays the same from one session to the next.
+
+### Exercise 7
+
+Replace the code in that chunk so that it regresses `lnw` on `unsafe`, `llength`, `reg`, `appearance_cl`, `hot`, `massage_cl`, `bmi`, and `schooling`, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses lnw on unsafe, llength, reg, appearance_cl, hot, massage_cl, bmi, and schooling, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-7-answer
+#| echo: true
+feols(
+  lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl + bmi + schooling,
+  data = sasp,
+  vcov = "hetero"
+)
+```
+
+###
+
+This *pooled OLS* regression treats the 1,028 sessions as if they came from 1,028 different people. It finds no premium for unprotected sex, 0.006351, but a large one for meeting in a hotel, 0.144637, and a large discount for giving a massage, -0.135615.
+
+### Exercise 8
+
+Replace the code in that chunk so that it adds a fixed effect for each provider, with standard errors clustered by provider. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it adds a fixed effect for each provider, with standard errors clustered by provider. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-8-answer
+#| echo: true
+feols(
+  lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl + bmi + schooling | id,
+  data = sasp,
+  cluster = ~id
+)
+```
+
+###
+
+The note above the table says `bmi` and `schooling` were removed, because neither changes from one session to the next, so the 257 provider effects already contain them. Those effects estimate $u_i$, the *unobserved heterogeneity*, which takes in every trait of a provider that stays fixed across her sessions, measured or not.
+
+### Exercise 9
+
+In your own words, what is unobserved heterogeneity?
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-9
+#| echo: false
+learnr2::question(
+  "In your own words, what is unobserved heterogeneity?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Unobserved heterogeneity is everything about a unit that we do not measure and that stays the same over time, here every fixed trait of a provider. Pooled OLS leaves it in the error term, where it can bias the coefficients, while fixed effects remove it.
+
+###
+
+Pooled OLS works only if $u_i$ is unrelated to the regressors in every period. Fixed effects allow $u_i$ to be related to them in any way, and instead require *strict exogeneity*, that each period's error $\varepsilon_{it}$ be unrelated to the regressors in every period.
+
+### Exercise 10
+
+Replace the code in that chunk so that it shows the pooled OLS and fixed effects models side by side, leaving `bmi` and `schooling` out of the fixed effects model. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the pooled OLS and fixed effects models side by side, leaving bmi and schooling out of the fixed effects model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-10-answer
+#| echo: true
+list(
+  "Pooled OLS" = feols(
+    lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl + bmi + schooling,
+    data = sasp,
+    vcov = "hetero"
+  ),
+  "Fixed effects" = feols(
+    lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl | id,
+    data = sasp,
+    cluster = ~id
+  )
+) |>
+  etable()
+```
+
+###
+
+With fixed effects the premium for unprotected sex grows from 0.0064 to 0.0459, about 5%, while the hotel premium falls from 0.1446 to 0.0572 and the massage discount vanishes. Gertler, Shah, and Bertozzi (2005) found a premium of over 20% among sex workers in Mexico, and the chapter suggests the gap reflects how many of these unprotected acts carried little risk of infection.
+
+### Exercise 11
+
+Replace the table in that chunk with a plot of each coefficient and its 95% confidence interval, with one color for each model. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-11
+#| echo: false
+learnr2::question(
+  "Replace the table in that chunk with a plot of each coefficient and its 95% confidence interval, with one color for each model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-11-answer
+#| echo: true
+#| fig-alt: "Point and interval plot of eight regression coefficients, from about -0.5 to 0.2, one row per variable, in two colors for fixed effects and pooled OLS. The two models agree for some variables but differ for hot, massage_cl, and unsafe, and only pooled OLS has rows for bmi and schooling."
+list(
+  "Pooled OLS" = feols(
+    lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl + bmi + schooling,
+    data = sasp,
+    vcov = "hetero"
+  ),
+  "Fixed effects" = feols(
+    lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl | id,
+    data = sasp,
+    cluster = ~id
+  )
+) |>
+  map(\(model) as_tibble(coeftable(model), rownames = "term")) |>
+  list_rbind(names_to = "model") |>
+  filter(term != "(Intercept)") |>
+  ggplot(aes(x = Estimate, y = term, color = model)) +
+  geom_pointrange(
+    aes(xmin = Estimate - 1.96 * `Std. Error`, xmax = Estimate + 1.96 * `Std. Error`),
+    position = position_dodge(width = 0.5)
+  )
+```
+
+###
+
+The largest coefficient, on `llength`, is negative in both models, and it grows from about -0.30 to -0.43 with fixed effects. Some intervals barely move while others, such as `massage_cl`, jump from well below zero to zero, which a table of numbers makes harder to see.
+
+### Exercise 12
+
+Improve the plot. Label the variables in words and add a dashed vertical line at zero. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Label the variables in words and add a dashed vertical line at zero. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-12-answer
+#| echo: true
+#| fig-alt: "Point and interval plot of the effect of eight session and provider characteristics on the log hourly price, comparing pooled OLS with provider fixed effects, with a dashed line at zero. With fixed effects the hotel premium shrinks, the massage discount disappears, and a small premium for unprotected sex appears."
+list(
+  "Pooled OLS" = feols(
+    lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl + bmi + schooling,
+    data = sasp,
+    vcov = "hetero"
+  ),
+  "Fixed effects" = feols(
+    lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl | id,
+    data = sasp,
+    cluster = ~id
+  )
+) |>
+  map(\(model) as_tibble(coeftable(model), rownames = "term")) |>
+  list_rbind(names_to = "model") |>
+  filter(term != "(Intercept)") |>
+  mutate(
+    term = recode_values(
+      term,
+      "unsafe" ~ "Unprotected sex",
+      "llength" ~ "Log session length",
+      "reg" ~ "Regular client",
+      "appearance_cl" ~ "Client attractiveness",
+      "hot" ~ "Met in a hotel",
+      "massage_cl" ~ "Gave a massage",
+      "bmi" ~ "Body mass index",
+      "schooling" ~ "Years of schooling"
+    )
+  ) |>
+  ggplot(aes(x = Estimate, y = term, color = model)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_pointrange(
+    aes(xmin = Estimate - 1.96 * `Std. Error`, xmax = Estimate + 1.96 * `Std. Error`),
+    position = position_dodge(width = 0.5)
+  ) +
+  theme_minimal() +
+  labs(
+    title = "Determinants of Sex Workers' Hourly Prices",
+    subtitle = "Within a provider, the hotel premium shrinks, the massage discount disappears,\nand a small premium for unprotected sex appears",
+    x = "Effect on log hourly price, with 95% interval",
+    y = NULL,
+    color = NULL,
+    caption = "Source: Cunningham and Kendall's survey of 257 providers, 2008-2009, via the causaldata package"
+  )
+```
+
+###
+
+The pooled massage discount came from differences between providers, since those who often give massages charge less overall, not from a given provider charging less when she gives one. Fixed effects compare each provider only with herself, so traits like her looks or her market drop out.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the estimated effect of each session or provider characteristic on the log hourly price, with 95% intervals, from pooled OLS and from a model with provider fixed effects. With fixed effects the hotel premium shrinks, the massage discount disappears, and a small premium for unprotected sex appears.
+
+###
+
+Fixed effects cannot fix reverse causality. Cornwell and Trumbull (1994) found more police in North Carolina counties with more crime even with county fixed effects, most likely because crime brings police, not the other way round.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare pooled OLS and fixed effects
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: pooled-ols-and-fixed-effects-14
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare pooled OLS and fixed effects In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+5d2c9e7 (HEAD -> main, origin/main) Compare pooled OLS and fixed effects
+a81f3b0 Create analysis.qmd
+2e6b4c1 Initial commit
+```
+
+###
+
+Nor can fixed effects fix a confounder that changes over time. Cornwell and Rupert (1997) found that the wage premium for married men fell from 0.083 to 0.033 as they moved to within-person estimates with more controls, and anything that changes along with marriage, such as a new job, would still bias even those.
+
+## The within transformation
+
+The chapter shows that a regression with a dummy for every unit gives the same slopes as a regression on data from which each unit's own averages have been subtracted. This *within transformation* is how fixed effects remove $u_i$.
+
+### Exercise 1
+
+Start a new chunk that makes `sasp_demeaned` from `sasp`, subtracting each provider's own average from `lnw`, `unsafe`, `llength`, `reg`, `appearance_cl`, `hot`, `massage_cl`, `bmi`, and `schooling`. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: the-within-transformation-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that makes sasp_demeaned from sasp, subtracting each provider's own average from lnw, unsafe, llength, reg, appearance_cl, hot, massage_cl, bmi, and schooling. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: the-within-transformation-1-answer
+#| echo: true
+sasp_demeaned <- sasp |>
+  mutate(
+    across(
+      c(lnw, unsafe, llength, reg, appearance_cl, hot, massage_cl, bmi, schooling),
+      \(x) x - mean(x)
+    ),
+    .by = id
+  )
+
+sasp_demeaned
+```
+
+The rest of this section uses `sasp_demeaned`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+The chapter writes a demeaned variable with two dots, $\ddot{Y}_{it} = Y_{it} - \overline{Y}_i$, where $\overline{Y}_i$ is unit $i$'s average over its $T$ periods. Already `bmi` and `schooling` show zeros in every printed row, while `appearance_cl` now measures how much more attractive a client was than that provider's average client.
+
+### Exercise 2
+
+Start a new chunk, below the one that makes `sasp_demeaned`, that shows the largest absolute value of the demeaned `bmi`, `schooling`, and `lnw`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: the-within-transformation-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes sasp_demeaned, that shows the largest absolute value of the demeaned bmi, schooling, and lnw. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: the-within-transformation-2-answer
+#| echo: true
+sasp_demeaned |>
+  summarize(across(c(bmi, schooling, lnw), \(x) max(abs(x))))
+```
+
+###
+
+A variable that never changes within a provider equals its own average, so demeaning turns it into zeros, while `lnw` still varies by as much as 1.74. The unobserved $u_i$ vanishes in exactly the same way, $u_i - \overline{u}_i = 0$, which is why fixed effects can remove confounders that nobody measured.
+
+### Exercise 3
+
+Replace the code in that chunk so that it regresses the demeaned `lnw` on the demeaned `unsafe`, `llength`, `reg`, `appearance_cl`, `hot`, and `massage_cl`, with standard errors clustered by provider. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: the-within-transformation-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses the demeaned lnw on the demeaned unsafe, llength, reg, appearance_cl, hot, and massage_cl, with standard errors clustered by provider. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: the-within-transformation-3-answer
+#| echo: true
+feols(
+  lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl,
+  data = sasp_demeaned,
+  cluster = ~id
+)
+```
+
+###
+
+The slopes match the fixed effects model to every digit: 0.045887 for unprotected sex and -0.432222 for log length. The intercept is zero, because every demeaned variable averages zero, and this is why the fixed effects estimator is also called the *within estimator*.
+
+### Exercise 4
+
+Replace the code in that chunk so that it compares three models side by side, all clustered by provider and showing only the six session coefficients: fixed effects on `sasp`, the demeaned regression, and a regression on `sasp` with a dummy for each provider. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: the-within-transformation-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it compares three models side by side, all clustered by provider and showing only the six session coefficients: fixed effects on sasp, the demeaned regression, and a regression on sasp with a dummy for each provider. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: the-within-transformation-4-answer
+#| echo: true
+list(
+  "Fixed effects" = feols(
+    lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl | id,
+    data = sasp,
+    cluster = ~id
+  ),
+  "Demeaned" = feols(
+    lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl,
+    data = sasp_demeaned,
+    cluster = ~id
+  ),
+  "Dummies" = feols(
+    lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl + factor(id),
+    data = sasp,
+    cluster = ~id
+  )
+) |>
+  etable(keep = c("unsafe", "llength", "reg", "appearance_cl", "hot", "massage_cl"))
+```
+
+###
+
+All three give the same coefficients, but the dummy regression's standard errors are larger, 0.0346 against 0.0299 for unprotected sex. Its small-sample correction counts the 257 dummies as parameters, while **fixest** knows that fixed effects nested in the clusters use up no extra information, which is the degrees-of-freedom issue the chapter warns about.
+
+### Exercise 5
+
+Replace the code in that chunk so that it shows the fixed effects model twice side by side, once with standard errors clustered by provider and once with heteroskedasticity-robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: the-within-transformation-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the fixed effects model twice side by side, once with standard errors clustered by provider and once with heteroskedasticity-robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: the-within-transformation-5-answer
+#| echo: true
+feols(lnw ~ unsafe + llength + reg + appearance_cl + hot + massage_cl | id, data = sasp) |>
+  etable(vcov = list(~id, "hetero"))
+```
+
+###
+
+The coefficients are identical, and the standard errors differ only a little here, 0.0243 clustered against 0.0214 robust for log length. Clustering lets a provider's errors be correlated across her four sessions, and with 257 clusters it is safely above the rule of thumb of about 30 that the chapter mentions.
+
+### Exercise 6
+
+Replace the code in that chunk so that it shows, for each of the six session variables in `sasp`, the number of providers whose value is not the same in all four sessions. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: the-within-transformation-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows, for each of the six session variables in sasp, the number of providers whose value is not the same in all four sessions. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: the-within-transformation-6-answer
+#| echo: true
+sasp |>
+  summarize(
+    across(c(unsafe, llength, reg, appearance_cl, hot, massage_cl), \(x) n_distinct(x) > 1),
+    .by = id
+  ) |>
+  summarize(across(-id, sum))
+```
+
+###
+
+Only 66 of the 257 providers had unprotected sex in some sessions but not others, so the fixed effects estimate of the premium rests on those 66 alone. For the other 191, the demeaned `unsafe` is zero in every session, and the chapter's *rank condition* is the formal version of this point: a regressor must change over time for at least some units.
+
+### Exercise 7
+
+Replace the code in that chunk so that it shows the shortest, median, and longest session in `sasp`, after undoing the log in `llength`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: the-within-transformation-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the shortest, median, and longest session in sasp, after undoing the log in llength. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: the-within-transformation-7-answer
+#| echo: true
+sasp |>
+  summarize(
+    shortest = min(exp(llength)),
+    median = median(exp(llength)),
+    longest = max(exp(llength))
+  )
+```
+
+###
+
+The chapter describes `llength` as the log of the session's length in hours, but a median of 60 and a range from 5 to 5,760 only make sense in minutes. The longest session lasted four days, and the coefficient of -0.43 on its log reads the same either way, as an elasticity.
+
+### Exercise 8
+
+Replace the code in that chunk so that it stacks `sasp` and `sasp_demeaned` and plots `lnw` against `llength`, with a straight least squares line and one panel for each version of the data. Add `#| message: false`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: the-within-transformation-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it stacks sasp and sasp_demeaned and plots lnw against llength, with a straight least squares line and one panel for each version of the data. Add #| message: false. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: the-within-transformation-8-answer
+#| echo: true
+#| message: false
+#| fig-alt: "Two-panel scatterplot of lnw against llength with a least squares line in each, one panel for the demeaned data and one for the raw data. The raw panel is a wide cloud with a gently falling line, while the demeaned panel is a tighter cloud centered on zero with a steeper falling line."
+bind_rows("Raw" = sasp, "Demeaned" = sasp_demeaned, .id = "version") |>
+  ggplot(aes(x = llength, y = lnw)) +
+  geom_point() +
+  geom_smooth(method = "lm") +
+  facet_wrap(~ version, scales = "free")
+```
+
+###
+
+In the raw data the cloud is wide, because providers differ a lot in their usual prices and session lengths. Once each provider's averages are removed, the points tighten around a steeper line, the within slope of the fixed effects model.
+
+### Exercise 9
+
+Improve the plot. Show the demeaned panel first and make the points partly transparent. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: the-within-transformation-9
+#| echo: false
+learnr2::question(
+  "Improve the plot. Show the demeaned panel first and make the points partly transparent. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: the-within-transformation-9-answer
+#| echo: true
+#| message: false
+#| fig-alt: "Two-panel scatterplot of the log hourly price against the log session length for 1,028 sessions, with a least squares line in each, one panel for data demeaned within each provider and one for the raw data. The line is steeper within providers, so longer sessions bring a larger discount per hour than the raw data suggest."
+bind_rows(
+  "Within each provider (demeaned)" = sasp_demeaned,
+  "Raw data" = sasp,
+  .id = "version"
+) |>
+  mutate(version = fct_inorder(version)) |>
+  ggplot(aes(x = llength, y = lnw)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth(method = "lm") +
+  facet_wrap(~ version, scales = "free") +
+  theme_minimal() +
+  labs(
+    title = "Hourly Price and Session Length",
+    subtitle = "Within a provider, longer sessions bring a steeper discount per hour\nthan a comparison across providers suggests",
+    x = "Log session length",
+    y = "Log hourly price",
+    caption = "Source: Cunningham and Kendall's survey of 257 providers, 2008-2009, via the causaldata package"
+  )
+```
+
+###
+
+A slope below zero on log length is what the chapter calls *volume discounts*: a longer session costs more in total, but less per hour. The within slope is steeper than the raw one, so providers who usually book long sessions also differ in ways that hide part of the discount.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: the-within-transformation-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the log hourly price against the log session length for 1,028 sessions, once with each provider's averages removed and once for the raw data, each with a fitted line. Both lines slope down, and the line within providers is steeper, so longer sessions bring a bigger discount per hour.
+
+###
+
+Adding year fixed effects as well as unit fixed effects gives the *two-way fixed effects* estimator. It is the workhorse of the difference-in-differences designs in the chapters that follow.
+
+## Summary
+
+This tutorial covered [Chapter 8: Causal Panel Designs](https://mixtape.scunning.com/08-Panel_Data.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You have learned how observing the same units more than once lets fixed effects remove confounders that never change, why fixed effects and demeaning the data by hand give the same answer, and what fixed effects cannot fix, using a survey that followed sex workers across four sessions with clients.
+
+For the survey and what it shows about sex work after the internet, read Scott Cunningham and Todd Kendall's article ["Prostitution 2.0: The Changing Face of Sex Work"](https://doi.org/10.1016/j.jue.2010.12.001) in the *Journal of Urban Economics*. For fixed effects and panel data alongside difference-in-differences, read Chapter 5 of [*Mostly Harmless Econometrics*](https://press.princeton.edu/books/paperback/9780691120355/mostly-harmless-econometrics) by Joshua Angrist and Jörn-Steffen Pischke.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/panel-data/blob/main/analysis.qmd
+```
+
+###
+
+The chapter keeps to constant treatment effects, the classic setting in which panel methods were built, outside the potential outcomes tradition. Recent work on treatment effects that differ across units and over time has changed how fixed effects are read, a topic the later difference-in-differences chapters take up.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/panel-data/
+```
+
+###
+
+Fixed effects suit a confounder that is fixed over time, and the chapter warns against reaching for them by habit. A causal diagram of how treatment and outcome evolve shows whether a confounder is fixed, changing, or driven by past outcomes, and so whether fixed effects can help.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "panel-data")
+```

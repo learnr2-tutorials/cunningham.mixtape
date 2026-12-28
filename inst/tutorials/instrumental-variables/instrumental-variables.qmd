@@ -1,0 +1,1091 @@
+---
+title: "Instrumental Variables"
+subtitle: "The Wald estimator, two stage least squares, compliers and the LATE, weak instruments, and Anderson-Rubin inference, with college proximity and earnings and the price of fish at the Fulton market."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 7
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 7: Instrumental Variables](https://mixtape.scunning.com/07-Instrumental_Variables.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You will learn how an instrument that moves people into treatment can reveal a causal effect hidden by confounding, what two stage least squares estimates when effects differ from person to person, and how to tell a strong instrument from a weak one, using college proximity and earnings and the price of fish at the Fulton market. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `instrumental-variables`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Instrumental Variables"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named instrumental-variables. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Instrumental Variables\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+The chapter's test for a good instrument is what it calls the *strangeness principle*: told only that the instrument and the outcome move together, a sensible person should find the link baffling. Angrist and Evans (1998) found that mothers whose first two children are the same sex work outside the home a little less, which makes sense only once you learn that many such parents go on to have a third child.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, **[fixest](https://lrberge.github.io/fixest/)**, and **[causaldata](https://nickch-k.github.io/causaldata/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, fixest, and causaldata, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+```
+
+###
+
+**fixest** fits two stage least squares with the same function it uses for ordinary regressions, and reports the first stage and its diagnostics alongside. The book's R code also uses **[AER](https://cran.r-project.org/package=AER)** for the same job, and **[ivreg](https://zeileis.github.io/ivreg/)** and **[ivDiag](https://cran.r-project.org/package=ivDiag)** are other packages built for instrumental variables.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `instrumental-variables` repo.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the instrumental-variables repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+instrumental-variables $ ls
+analysis.html  analysis.qmd  data
+```
+
+###
+
+The fish market data come from the book's data repository on GitHub, where they are a Stata file, and this tutorial serves a CSV copy of it. The college data are in **causaldata**, so they need no download.
+
+## College in the county
+
+Card (1995) asked how much a year of school raises earnings, a question where ability that no survey measures pushes up both schooling and wages. His instrument was whether a man had a four-year college in his county, which makes college cheaper by letting students live at home.
+
+### Exercise 1
+
+Add a new chunk that prints `close_college`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: college-in-the-county-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk that prints close_college. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-1-answer
+#| echo: true
+close_college
+```
+
+###
+
+Each of the 3,010 rows is a young man in the National Longitudinal Survey of Young Men, which began in 1966 with men aged 14 to 24. `lwage` is the log of his hourly wage in 1976, `educ` his years of schooling, and `nearc4` whether a four-year college was in his county in 1966.
+
+### Exercise 2
+
+In the R Terminal, run `?causaldata::close_college`. Copy and paste the Description and the Source sections.
+
+```{r}
+#| label: college-in-the-county-2
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?causaldata::close_college. Copy and paste the Description and the Source sections.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     Data from the National Longitudinal Survey Young Men Cohort. This
+     data is used to estimate the effect of college education on
+     earnings, using the presence of a nearby (in-county) college as an
+     instrument for college attendance.
+
+Source:
+
+     Card, David. 1995. “Aspects of Labour Economics: Essays in Honour
+     of John Vanderkamp.” In. University of Toronto Press.
+```
+
+###
+
+The help page describes `married` as "Is married," yet the printed rows include a 4, because the column holds a code for marital status, not a 0 or 1 indicator. This tutorial leaves it out.
+
+### Exercise 3
+
+Replace the code in that chunk so that it shows the average years of schooling, the average log wage, and the number of men, with and without a college in the county. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: college-in-the-county-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the average years of schooling, the average log wage, and the number of men, with and without a college in the county. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-3-answer
+#| echo: true
+close_college |>
+  summarize(educ = mean(educ), lwage = mean(lwage), n = n(), .by = nearc4)
+```
+
+###
+
+Men with a college nearby got about 0.8 more years of school and earn log wages about 0.15 higher. In the chapter's terms, the first gap is the *first stage*, the instrument's effect on the treatment, and the second is the *reduced form*, its effect on the outcome.
+
+### Exercise 4
+
+Replace the code in that chunk so that it shows the covariance of `lwage` and `nearc4` divided by the covariance of `educ` and `nearc4`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: college-in-the-county-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the covariance of lwage and nearc4 divided by the covariance of educ and nearc4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-4-answer
+#| echo: true
+close_college |>
+  summarize(wald = cov(lwage, nearc4) / cov(educ, nearc4))
+```
+
+###
+
+This ratio is the *Wald estimator*, $\widehat{\delta}_{Wald} = C(Y,Z) / C(D,Z)$, the reduced form scaled by the first stage. With an instrument that is 0 or 1 it equals the ratio of the two gaps, about 0.15 / 0.8, so each year of school raises wages by about 19%.
+
+### Exercise 5
+
+Replace the code in that chunk so that it regresses `lwage` on `educ`, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: college-in-the-county-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses lwage on educ, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-5-answer
+#| echo: true
+feols(lwage ~ educ, data = close_college, vcov = "hetero")
+```
+
+###
+
+Ordinary least squares says a year of school goes with a 5.2% higher wage. If unmeasured ability $A$ raises wages by $\gamma$ and goes with more school, this slope is $\delta + \gamma \, C(A,D)/V(D)$, too large by the second term.
+
+### Exercise 6
+
+Replace the code in that chunk so that it estimates the effect of `educ` on `lwage` by two stage least squares, with `nearc4` as the instrument and robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: college-in-the-county-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it estimates the effect of educ on lwage by two stage least squares, with nearc4 as the instrument and robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-6-answer
+#| echo: true
+feols(lwage ~ 1 | educ ~ nearc4, data = close_college, vcov = "hetero")
+```
+
+###
+
+Two stage least squares regresses `educ` on the instrument, then `lwage` on the fitted values of `educ`, which **fixest** names `fit_educ`. With one instrument and no controls it is the Wald estimator, so its 0.188063 matches the covariance ratio, more than three times the least squares estimate.
+
+### Exercise 7
+
+Replace the code in that chunk so that it shows the heteroskedasticity-robust first-stage F-statistic of that model. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: college-in-the-county-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the heteroskedasticity-robust first-stage F-statistic of that model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-7-answer
+#| echo: true
+feols(lwage ~ 1 | educ ~ nearc4, data = close_college, vcov = "hetero") |>
+  fitstat(~ ivwald)
+```
+
+###
+
+With a single instrument, this robust statistic equals the *effective F-statistic* that Montiel Olea and Pflueger (2013) proposed and the chapter recommends, and at 60.374 it clears the old rule of thumb of 10 by far. Lee and coauthors (2022) argue that the usual t-test can be trusted only when F is above about 100.
+
+### Exercise 8
+
+Replace the code in that chunk so that it shows the average of `smsa`, `south`, `black`, and `exper`, and the number of men, with and without a college in the county. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: college-in-the-county-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the average of smsa, south, black, and exper, and the number of men, with and without a college in the county. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-8-answer
+#| echo: true
+close_college |>
+  summarize(across(c(smsa, south, black, exper), mean), n = n(), .by = nearc4)
+```
+
+###
+
+Men with a college nearby are far more often urban, 82% against 48%, and less often Southern, 33% against 56%. The *independence* assumption says the instrument is as good as randomly assigned, and these gaps show that `nearc4` is not, unless we compare men within the same kind of place.
+
+### Exercise 9
+
+Replace the code in that chunk so that it compares four models side by side, showing only the schooling coefficient: least squares and two stage least squares, each with and without controls for experience, race, region, and city. Use robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: college-in-the-county-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it compares four models side by side, showing only the schooling coefficient: least squares and two stage least squares, each with and without controls for experience, race, region, and city. Use robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-9-answer
+#| echo: true
+list(
+  feols(lwage ~ educ, data = close_college, vcov = "hetero"),
+  feols(lwage ~ 1 | educ ~ nearc4, data = close_college, vcov = "hetero"),
+  feols(lwage ~ educ + exper + black + south + smsa, data = close_college, vcov = "hetero"),
+  feols(lwage ~ exper + black + south + smsa | educ ~ nearc4, data = close_college, vcov = "hetero")
+) |>
+  etable(keep = "educ", fitstat = ~ n + ivwald)
+```
+
+###
+
+With the controls, the instrumental variables estimate falls from 0.1881 to 0.1318 and the effective F from 60.374 to 17.522, yet it is still almost twice the least squares estimate of 0.0738. The chapter's explanation is that two stage least squares estimates the *local average treatment effect* (LATE), the average return for *compliers*, men who stayed in school longer only because a college was close.
+
+### Exercise 10
+
+In your own words, what is a complier?
+
+```{r}
+#| label: college-in-the-county-10
+#| echo: false
+learnr2::question(
+  "In your own words, what is a complier?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A complier is someone whose treatment is changed by the instrument, here a man who got more schooling because a college was in his county and would have got less without one. Instrumental variables estimates the average effect of the treatment for these people only.
+
+###
+
+Imbens and Angrist (1994) split people into four groups by how the instrument moves them: compliers, *always-takers* who would get the treatment anyway, *never-takers* who never would, and *defiers* who do the opposite. Their *monotonicity* assumption rules out defiers, and the instrument tells us nothing about the effect on always-takers or never-takers.
+
+### Exercise 11
+
+Replace the code in that chunk so that it plots the share of men at each number of years of schooling, with and without a college in the county, as side-by-side bars. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: college-in-the-county-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the share of men at each number of years of schooling, with and without a college in the county, as side-by-side bars. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-11-answer
+#| echo: true
+#| fig-alt: "Side-by-side bar chart of the share of men at each number of years of schooling, from 1 to 18, with bars for nearc4 equal to 0 and 1. Both groups peak at 12 years, but the bars for nearc4 equal to 1 are lower below 12 years and higher from 13 to 18 years."
+close_college |>
+  count(nearc4, educ) |>
+  mutate(share = n / sum(n), .by = nearc4) |>
+  ggplot(aes(x = educ, y = share, fill = factor(nearc4))) +
+  geom_col(position = "dodge")
+```
+
+###
+
+Both groups pile up at 12 years, a high school diploma, but men with a college nearby are less often below 12 years and more often at 13 or more. The instrument moves men across the whole range of schooling, so the compliers include some who finished high school and some who went on to college.
+
+### Exercise 12
+
+Improve the plot. Label the two groups in words and show the shares as percentages. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: college-in-the-county-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Label the two groups in words and show the shares as percentages. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: college-in-the-county-12-answer
+#| echo: true
+#| fig-alt: "Side-by-side bar chart of the percentage of men at each number of years of schooling, from 1 to 18, for men with and without a four-year college in their county. Men with a college nearby less often stopped before 12 years and more often went past 12."
+close_college |>
+  count(nearc4, educ) |>
+  mutate(
+    share = n / sum(n),
+    group = if_else(nearc4 == 1, "College in the county", "No college in the county"),
+    .by = nearc4
+  ) |>
+  ggplot(aes(x = educ, y = share, fill = group)) +
+  geom_col(position = "dodge") +
+  scale_y_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  labs(
+    title = "Years of Schooling by College Proximity",
+    subtitle = "Men with a four-year college in their county less often stopped before\n12 years of school and more often went past 12",
+    x = "Years of schooling",
+    y = "Share of men",
+    fill = NULL,
+    caption = "Source: Card (1995), NLS Young Men, via the causaldata package"
+  )
+```
+
+###
+
+This is a picture of the first stage, and the chapter urges anyone using instrumental variables to show both the first stage and the reduced form, not only the final estimate. Angrist and Krueger (1991) did this for quarter of birth, plotting average schooling and average earnings by quarter of birth for each year's cohort.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: college-in-the-county-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The bar chart shows the percentage of men at each number of years of schooling, for men with and without a four-year college in their county. Both groups peak at 12 years, but men with a college nearby less often stopped before 12 and more often went beyond it.
+
+###
+
+The chapter suggests that compliers earn high returns because the cost of college held them back, perhaps because they could not borrow to pay for it. A college close to home lowers that cost the most for exactly these men.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Estimate the return to schooling with college proximity
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: college-in-the-county-14
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Estimate the return to schooling with college proximity In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+3e8a1d4 (HEAD -> main, origin/main) Estimate the return to schooling with college proximity
+7c52b90 Create analysis.qmd
+1f0e6a2 Initial commit
+```
+
+###
+
+Even an instrument from a real lottery can break the *exclusion restriction*, which says the instrument affects the outcome only through the treatment. Men with low Vietnam draft numbers who stayed in school to avoid the draft would carry an effect of the lottery on earnings that has nothing to do with military service.
+
+## Stormy weather and fish prices
+
+Instrumental variables began in the 1920s, when Philip Wright needed a way to estimate how buyers respond to a price that supply and demand set together. Graddy (2006) recorded the price and quantity of whiting sold each day at New York's Fulton Fish Market, then the world's second-largest fish market.
+
+### Exercise 1
+
+Download `fulton.csv` from `https://github.com/learnr2-tutorials/cunningham.mixtape/raw/refs/heads/main/inst/tutorials/instrumental-variables/data/fulton.csv` into your `data/` directory.
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-1
+#| echo: false
+learnr2::question(
+  "Download fulton.csv from https://github.com/learnr2-tutorials/cunningham.mixtape/raw/refs/heads/main/inst/tutorials/instrumental-variables/data/fulton.csv into your data/ directory. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+instrumental-variables $ ls data
+fulton.csv
+```
+
+###
+
+Graddy gathered these data herself, driving into the city in the early hours to watch the dealers trade. **fixest** ships a different version of her data, `fulton`, with 97 days and separate prices for Asian and white buyers, so this tutorial calls its own copy `fish` to avoid a clash.
+
+### Exercise 2
+
+Start a new chunk that reads `data/fulton.csv` into `fish` and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/fulton.csv into fish and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-2-answer
+#| echo: true
+fish <- read_csv("data/fulton.csv", show_col_types = FALSE)
+
+fish
+```
+
+The rest of this section uses `fish`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+Each of the 111 rows is a market day in the winter and spring of 1991 and 1992, with `Date` stored as a number in the form year, month, day, so 911202 is December 2, 1991. `q` is the log of the pounds of whiting sold, `p` the log of the average price per pound, and `Mon` to `Thu` mark the day of the week, leaving Friday as the base.
+
+### Exercise 3
+
+Start a new chunk, below the one that makes `fish`, that shows the average of `p` and `q`, and the number of days, for stormy and calm days at sea. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-3
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes fish, that shows the average of p and q, and the number of days, for stormy and calm days at sea. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-3-answer
+#| echo: true
+fish |>
+  summarize(p = mean(p), q = mean(q), n = n(), .by = Stormy)
+```
+
+###
+
+`Stormy` marks the 32 days that followed rough weather at sea, when boats brought in less fish. On those days the log price was about 0.33 higher and the log quantity about 0.36 lower, the pattern of a supply curve shifting left along a fixed demand curve.
+
+### Exercise 4
+
+Replace the code in that chunk so that it regresses `q` on `p` and the four day-of-week indicators, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses q on p and the four day-of-week indicators, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-4-answer
+#| echo: true
+feols(q ~ p + Mon + Tue + Wed + Thu, data = fish, vcov = "hetero")
+```
+
+###
+
+Since both variables are logs, the coefficient on `p`, -0.562550, reads as an *elasticity*: a 1% higher price goes with 0.56% fewer pounds sold. Each day's price and quantity are where that day's supply and demand curves cross, so this slope mixes the two curves and traces out neither.
+
+### Exercise 5
+
+Replace the code in that chunk so that it estimates the same model by two stage least squares, with `Stormy` as the instrument for `p`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it estimates the same model by two stage least squares, with Stormy as the instrument for p. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-5-answer
+#| echo: true
+feols(q ~ Mon + Tue + Wed + Thu | p ~ Stormy, data = fish, vcov = "hetero")
+```
+
+###
+
+With storms as the instrument, the elasticity doubles to -1.119417: a 10% higher price cuts the pounds sold by about 11%. Demand that responds more than one for one is *elastic*, but the estimate is local, the response of buyers to price changes caused by storms.
+
+### Exercise 6
+
+Replace the code in that chunk so that it shows the first stage of that model. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the first stage of that model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-6-answer
+#| echo: true
+feols(q ~ Mon + Tue + Wed + Thu | p ~ Stormy, data = fish, vcov = "hetero") |>
+  summary(stage = 1)
+```
+
+###
+
+After a storm the log price is 0.346406 higher, holding the day of the week fixed. Economic theory lists what shifts supply, such as input costs and technology, and what shifts demand, such as income and tastes, and a storm at sea belongs in the supply column only.
+
+### Exercise 7
+
+Replace the code in that chunk so that it shows the first-stage F-statistic of that model, both the ordinary one and the heteroskedasticity-robust one. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the first-stage F-statistic of that model, both the ordinary one and the heteroskedasticity-robust one. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-7-answer
+#| echo: true
+feols(q ~ Mon + Tue + Wed + Thu | p ~ Stormy, data = fish, vcov = "hetero") |>
+  fitstat(~ ivf + ivwald)
+```
+
+###
+
+The effective F of 22.929 is well above 10, though short of the stricter thresholds. Bound, Jaeger, and Baker (1995) showed that the bias of two stage least squares approaches the bias of least squares as F falls toward zero, roughly in proportion to $1/(F+1)$.
+
+### Exercise 8
+
+`Mixed` marks the 34 days that followed middling weather at sea. Replace the code in that chunk so that it estimates the same model with `Mixed` in place of `Stormy` as the instrument. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-8
+#| echo: false
+learnr2::question(
+  "Mixed marks the 34 days that followed middling weather at sea. Replace the code in that chunk so that it estimates the same model with Mixed in place of Stormy as the instrument. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-8-answer
+#| echo: true
+feols(q ~ Mon + Tue + Wed + Thu | p ~ Mixed, data = fish, vcov = "hetero")
+```
+
+###
+
+With a first-stage F of 0.40923, `Mixed` is a *weak instrument*, and it gives an elasticity of +1.409640, a demand curve that slopes up, with a standard error of 4.157954. Bound, Jaeger, and Baker found that random numbers used as instruments gave second-stage results that looked reasonable, and only the first-stage F warned that something was wrong.
+
+### Exercise 9
+
+The *Anderson-Rubin test* of a candidate elasticity $b$ asks whether the instrument predicts $q - b \cdot p$, given the day of the week. Replace the code in that chunk so that it runs this test for `Stormy` and $b = 0$, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-9
+#| echo: false
+learnr2::question(
+  "The Anderson-Rubin test of a candidate elasticity b asks whether the instrument predicts q - b p, given the day of the week. Replace the code in that chunk so that it runs this test for Stormy and b = 0, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-9-answer
+#| echo: true
+feols(q ~ Stormy + Mon + Tue + Wed + Thu, data = fish, vcov = "hetero")
+```
+
+###
+
+For $b = 0$ the test is just the reduced form, and its p-value of 0.0076 rejects an elasticity of zero at the 5% level. If $b$ were the true elasticity, $q - b \cdot p$ would strip out every effect of price, so a valid instrument could no longer predict it.
+
+### Exercise 10
+
+Start a new chunk that makes `ar_tests`, a tibble with one row for each candidate elasticity from -3 to 1 in steps of 0.02, and the Anderson-Rubin p-value for that candidate with `Stormy` and with `Mixed`. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-10
+#| echo: false
+learnr2::question(
+  "Start a new chunk that makes ar_tests, a tibble with one row for each candidate elasticity from -3 to 1 in steps of 0.02, and the Anderson-Rubin p-value for that candidate with Stormy and with Mixed. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-10-answer
+#| echo: true
+ar_tests <- tibble(elasticity = seq(-3, 1, by = 0.02)) |>
+  mutate(
+    Stormy = map_dbl(elasticity, \(b) {
+      feols(I(q - b * p) ~ Stormy + Mon + Tue + Wed + Thu, data = fish, vcov = "hetero") |>
+        pvalue() |>
+        pluck("Stormy")
+    }),
+    Mixed = map_dbl(elasticity, \(b) {
+      feols(I(q - b * p) ~ Mixed + Mon + Tue + Wed + Thu, data = fish, vcov = "hetero") |>
+        pvalue() |>
+        pluck("Mixed")
+    })
+  )
+
+ar_tests
+```
+
+The rest of this section uses `ar_tests`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+That is 201 candidate elasticities, each tested twice, and an elasticity of -3 is firmly rejected with `Stormy` but not with `Mixed`. The 95% *Anderson-Rubin confidence set* is every candidate whose p-value is above 0.05, a set built by inverting a test rather than by adding and subtracting a standard error.
+
+### Exercise 11
+
+Start a new chunk, below the one that makes `ar_tests`, that shows, for each instrument, the smallest and largest candidate elasticity with a p-value above 0.05. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-11
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes ar_tests, that shows, for each instrument, the smallest and largest candidate elasticity with a p-value above 0.05. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-11-answer
+#| echo: true
+ar_tests |>
+  pivot_longer(-elasticity, names_to = "instrument", values_to = "p_value") |>
+  filter(p_value > 0.05) |>
+  summarize(lowest = min(elasticity), highest = max(elasticity), .by = instrument)
+```
+
+###
+
+With `Stormy`, the 95% set runs from -2.26 to -0.32, reaching further toward elastic values, and less far toward zero, than the usual interval of -1.12 plus or minus two standard errors. With `Mixed`, no candidate between -3 and 1 is rejected, so the weak instrument leaves us knowing nothing about the elasticity, which is the honest answer.
+
+### Exercise 12
+
+Replace the code in that chunk so that it plots the p-value against the candidate elasticity, with one line for each instrument and a dashed horizontal line at 0.05. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-12
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the p-value against the candidate elasticity, with one line for each instrument and a dashed horizontal line at 0.05. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-12-answer
+#| echo: true
+#| fig-alt: "Line chart of the p-value, from 0 to 1, against the candidate elasticity, from -3 to 1, with one line for Mixed and one for Stormy and a dashed line at 0.05. The Stormy line rises from near 0 to a peak of 1 at about -1.1 and falls back below 0.05 before 0, while the Mixed line stays between about 0.3 and 1 everywhere."
+ar_tests |>
+  pivot_longer(-elasticity, names_to = "instrument", values_to = "p_value") |>
+  ggplot(aes(x = elasticity, y = p_value, color = instrument)) +
+  geom_line() +
+  geom_hline(yintercept = 0.05, linetype = "dashed")
+```
+
+###
+
+The `Stormy` line peaks at 1 near the two stage least squares estimate of -1.12 and drops below the dashed line on both sides. The `Mixed` line never comes near it, the picture of an instrument too weak to rule anything out.
+
+### Exercise 13
+
+Improve the plot. Label the two instruments in words and label the dashed line. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-13
+#| echo: false
+learnr2::question(
+  "Improve the plot. Label the two instruments in words and label the dashed line. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stormy-weather-and-fish-prices-13-answer
+#| echo: true
+#| fig-alt: "Line chart of the Anderson-Rubin p-value against the candidate price elasticity of demand for whiting, from -3 to 1, for stormy and mixed weather at sea as instruments, with a labeled dashed line at the 5% level. Stormy weather rejects every elasticity outside about -2.3 to -0.3, while mixed weather rejects none."
+ar_tests |>
+  pivot_longer(-elasticity, names_to = "instrument", values_to = "p_value") |>
+  mutate(
+    instrument = if_else(instrument == "Stormy", "Stormy weather at sea", "Mixed weather at sea")
+  ) |>
+  ggplot(aes(x = elasticity, y = p_value, color = instrument)) +
+  geom_line() +
+  geom_hline(yintercept = 0.05, linetype = "dashed") +
+  annotate("text", x = 0.9, y = 0.08, label = "5% level", hjust = 1) +
+  theme_minimal() +
+  labs(
+    title = "Anderson-Rubin Tests of the Demand Elasticity for Whiting",
+    subtitle = "Stormy weather rules out elasticities outside -2.26 to -0.32,\nwhile mixed weather rules out none",
+    x = "Candidate price elasticity of demand",
+    y = "p-value",
+    color = "Instrument",
+    caption = "Source: Graddy (2006), Fulton Fish Market data from the book's GitHub repository"
+  )
+```
+
+###
+
+Andrews, Stock, and Sun (2019), whom the chapter follows, recommend reporting Anderson-Rubin confidence sets with a single instrument whatever the first-stage F, because they stay valid when an instrument is weak. When the instrument is strong they are about as narrow as the usual interval, and when it is weak they grow, here to the whole range.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: stormy-weather-and-fish-prices-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows, for each candidate price elasticity of demand for whiting, the p-value of the Anderson-Rubin test with stormy weather and with mixed weather as the instrument. Stormy weather rejects every elasticity outside about -2.26 to -0.32, while mixed weather rejects none.
+
+###
+
+Angrist, Graddy, and Imbens (2000) showed that an instrumental variables elasticity is a weighted average of the demand curve's slopes over the price changes that storms cause. A dealer who cuts the price on a calm day may face buyers who respond quite differently.
+
+## Summary
+
+This tutorial covered [Chapter 7: Instrumental Variables](https://mixtape.scunning.com/07-Instrumental_Variables.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You have learned how an instrument that moves people into treatment can reveal a causal effect hidden by confounding, what two stage least squares estimates when effects differ from person to person, and how to tell a strong instrument from a weak one, using college proximity and earnings and the price of fish at the Fulton market.
+
+For the fish market itself, read Kathryn Graddy's article, ["The Fulton Fish Market"](https://www.aeaweb.org/articles?id=10.1257/jep.20.2.207), in the *Journal of Economic Perspectives*. For weak instruments and Anderson-Rubin inference, read ["Weak Instruments in Instrumental Variables Regression: Theory and Practice"](https://doi.org/10.1146/annurev-economics-080218-025643) by Isaiah Andrews, James Stock, and Liyang Sun.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/instrumental-variables/blob/main/analysis.qmd
+```
+
+###
+
+In the Oregon Medicaid experiment, the state drew 30,000 names by lottery from a list of 85,000 people, and about 10,000 of them ended up enrolled. Researchers used winning the lottery as an instrument for having insurance, the *lottery design*, which recovers the effect for the people the lottery moved onto Medicaid.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/instrumental-variables/
+```
+
+###
+
+In the *judge fixed effects* design, cases are assigned at random to judges who differ in how harsh they are, so the judge a defendant draws works as an instrument for the sentence. Stevenson (2018) used the random assignment of bail judges in Philadelphia and found that being held before trial raised the chance of a conviction.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "instrumental-variables")
+```
