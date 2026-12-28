@@ -1,0 +1,1190 @@
+---
+title: "Synthetic Control"
+subtitle: "Donor weights, the importance matrix, a synthetic Texas, and in-space placebo inference, with the expansion of Texas prisons in 1993."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 11
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(Synth)
+library(causaldata)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 11: Synthetic Control](https://mixtape.scunning.com/11-Synthetic_Control.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You will learn how a synthetic control builds the missing counterfactual for a single treated unit from a weighted average of untreated ones, and how in-space placebos judge whether its estimate is unusual, using the expansion of Texas prisons in 1993. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `synthetic-control`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Synthetic Control"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named synthetic-control. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Synthetic Control\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+A synthetic control estimates what would have happened to one treated unit, such as a state or a country, had it never been treated, by averaging the outcomes of untreated units with carefully chosen weights. Like difference-in-differences, it targets the ATT and works with panel data, but it does not rest on parallel trends.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, **[Synth](https://CRAN.R-project.org/package=Synth)**, and **[causaldata](https://nickch-k.github.io/causaldata/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, Synth, and causaldata, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(Synth)
+library(causaldata)
+```
+
+###
+
+**Synth**, by Jens Hainmueller and Alexis Diamond, is the R package written alongside the method's best-known article, Abadie, Diamond, and Hainmueller (2010), and the book's R code uses it. **tidysynth** offers the same method with a tidyverse interface, and **augsynth**, which the chapter uses for its later estimators, is available only from GitHub.
+
+## Synthetic Texas
+
+In 1993, under Governor Ann Richards, Texas began a prison-building drive that doubled its capacity in three years. To learn what that did to the number of Black men in Texas prisons, we need a stand-in for a Texas that never built them.
+
+### Exercise 1
+
+Add a new chunk that prints `texas`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk that prints texas. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-1-answer
+#| echo: true
+texas
+```
+
+###
+
+Each row is one state in one year: 51 units, every state plus the District of Columbia, over the 16 years from 1985 to 2000. `bmprison` counts the Black men in prison, and `statefip` is the state's FIPS code, which is 48 for Texas.
+
+### Exercise 2
+
+In the R Terminal, run `?causaldata::texas`. Copy and paste the Description and the Source sections.
+
+```{r}
+#| label: synthetic-texas-2
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?causaldata::texas. Copy and paste the Description and the Source sections.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     This data looks at the massive expansion in prison capacity in
+     Texas that occurred in 1993 under Governor Ann Richards, and the
+     effect of that expansion on the number of Black men in prison.
+
+Source:
+
+     Cunningham and Kang. 2019. “Studying the Effect of Incarceration
+     Shocks to Drug Markets.” Unpublished manuscript.
+     <http://www.scunning.com/files/mass_incarceration_and_drug_abuse.pdf>
+```
+
+###
+
+The book's own copy of this file has 24 columns, and **causaldata** keeps 12 of them, leaving out the incarceration rates and the measures of prison capacity. So this tutorial, like the chapter's main analysis, studies counts of prisoners, not rates.
+
+### Exercise 3
+
+Replace the code in that chunk so that it shows the year and the number of Black men in prison for Texas alone. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the year and the number of Black men in prison for Texas alone. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-3-answer
+#| echo: true
+texas |>
+  filter(state == "Texas") |>
+  select(year, bmprison) |>
+  print(n = 16)
+```
+
+###
+
+The count rose from 27,568 in 1992 to 55,602 in 1995, more than doubling in three years. After losing *Ruiz v. Estelle*, a 1980 lawsuit over crowded prisons, Texas had relied on early parole, and the new prisons let it keep many of the men it would have released.
+
+### Exercise 4
+
+Start a new chunk that makes `dataprep_out`, the data **Synth** needs, with outcome `bmprison`, Texas treated, the other 50 units as donors, pre-treatment years 1985 to 1992, paths over 1985 to 2000, and predictors `income`, `ur`, and `poverty`, averaged over those years. Print Texas's predictor values. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that makes dataprep_out, the data Synth needs, with outcome bmprison, Texas treated, the other 50 units as donors, pre-treatment years 1985 to 1992, paths over 1985 to 2000, and predictors income, ur, and poverty, averaged over those years. Print Texas's predictor values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-4-answer
+#| echo: true
+dataprep_out <- dataprep(
+  foo = as.data.frame(texas),
+  predictors = c("income", "ur", "poverty"),
+  predictors.op = "mean",
+  time.predictors.prior = 1985:1992,
+  dependent = "bmprison",
+  unit.variable = "statefip",
+  unit.names.variable = "state",
+  time.variable = "year",
+  treatment.identifier = 48,
+  controls.identifier = setdiff(unique(texas$statefip), 48),
+  time.optimize.ssr = 1985:1992,
+  time.plot = 1985:2000
+)
+
+dataprep_out$X1
+```
+
+###
+
+**Synth** predates the tidyverse and needs a plain data frame: given the tibble itself, it stops with the misleading complaint that it cannot find `statefip` as a numeric variable. `X1` holds Texas's predictors, and `X0` holds the same values for each donor, one column per state.
+
+### Exercise 5
+
+In the same chunk, add the chapter's other predictors: `bmprison` in 1988, 1990, 1991, and 1992, `alcohol` in 1990, `aidscapita` in 1990 and 1991, `black` in 1990, 1991, and 1992, and `perc1519` in 1990. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-5
+#| echo: false
+learnr2::question(
+  "In the same chunk, add the chapter's other predictors: bmprison in 1988, 1990, 1991, and 1992, alcohol in 1990, aidscapita in 1990 and 1991, black in 1990, 1991, and 1992, and perc1519 in 1990. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-5-answer
+#| echo: true
+dataprep_out <- dataprep(
+  foo = as.data.frame(texas),
+  predictors = c("income", "ur", "poverty"),
+  predictors.op = "mean",
+  time.predictors.prior = 1985:1992,
+  special.predictors = c(
+    map(c(1988, 1990, 1991, 1992), \(year) list("bmprison", year, "mean")),
+    list(list("alcohol", 1990, "mean")),
+    map(1990:1991, \(year) list("aidscapita", year, "mean")),
+    map(1990:1992, \(year) list("black", year, "mean")),
+    list(list("perc1519", 1990, "mean"))
+  ),
+  dependent = "bmprison",
+  unit.variable = "statefip",
+  unit.names.variable = "state",
+  time.variable = "year",
+  treatment.identifier = 48,
+  controls.identifier = setdiff(unique(texas$statefip), 48),
+  time.optimize.ssr = 1985:1992,
+  time.plot = 1985:2000
+)
+
+dataprep_out$X1
+```
+
+###
+
+Following Abadie and coauthors, the chapter matches on past values of the outcome, here Texas's prisoner counts in four years, because a donor mix that copies those values has probably absorbed whatever unmeasured forces drove them. In 1992 Texas held 27,568 Black men in prison, and about 16.5 percent of its residents were Black.
+
+### Exercise 6
+
+In the same chunk, fit the synthetic control, saving it as `synth_out`, and show the five largest donor weights. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-6
+#| echo: false
+learnr2::question(
+  "In the same chunk, fit the synthetic control, saving it as synth_out, and show the five largest donor weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-6-answer
+#| echo: true
+dataprep_out <- dataprep(
+  foo = as.data.frame(texas),
+  predictors = c("income", "ur", "poverty"),
+  predictors.op = "mean",
+  time.predictors.prior = 1985:1992,
+  special.predictors = c(
+    map(c(1988, 1990, 1991, 1992), \(year) list("bmprison", year, "mean")),
+    list(list("alcohol", 1990, "mean")),
+    map(1990:1991, \(year) list("aidscapita", year, "mean")),
+    map(1990:1992, \(year) list("black", year, "mean")),
+    list(list("perc1519", 1990, "mean"))
+  ),
+  dependent = "bmprison",
+  unit.variable = "statefip",
+  unit.names.variable = "state",
+  time.variable = "year",
+  treatment.identifier = 48,
+  controls.identifier = setdiff(unique(texas$statefip), 48),
+  time.optimize.ssr = 1985:1992,
+  time.plot = 1985:2000
+)
+
+synth_out <- synth(dataprep_out)
+
+synth.tab(synth_out, dataprep_out)$tab.w |>
+  arrange(desc(w.weights)) |>
+  head(5)
+```
+
+The rest of this section uses `dataprep_out` and `synth_out`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+Synthetic Texas is 0.459 California, 0.282 Louisiana, 0.252 Ohio, and 0.006 Florida, and the other 46 donors get weights that round to zero. Every weight is at least zero and the weights sum to one, $w_j \geq 0$ and $\sum_{j=2}^{J+1} w_j = 1$, so synthetic Texas interpolates among real states rather than extrapolating beyond them.
+
+### Exercise 7
+
+Clean up that chunk so that it only makes `dataprep_out` and `synth_out`, and prints nothing.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-7
+#| echo: false
+learnr2::question(
+  "Clean up that chunk so that it only makes dataprep_out and synth_out, and prints nothing. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+dataprep_out <- dataprep(
+  foo = as.data.frame(texas),
+  predictors = c("income", "ur", "poverty"),
+  predictors.op = "mean",
+  time.predictors.prior = 1985:1992,
+  special.predictors = c(
+    map(c(1988, 1990, 1991, 1992), \(year) list("bmprison", year, "mean")),
+    list(list("alcohol", 1990, "mean")),
+    map(1990:1991, \(year) list("aidscapita", year, "mean")),
+    map(1990:1992, \(year) list("black", year, "mean")),
+    list(list("perc1519", 1990, "mean"))
+  ),
+  dependent = "bmprison",
+  unit.variable = "statefip",
+  unit.names.variable = "state",
+  time.variable = "year",
+  treatment.identifier = 48,
+  controls.identifier = setdiff(unique(texas$statefip), 48),
+  time.optimize.ssr = 1985:1992,
+  time.plot = 1985:2000
+)
+
+synth_out <- synth(dataprep_out)
+```
+
+###
+
+The book's Stata fit of the same model also leans most on California and gives weight to Louisiana, but it puts most of the rest on Illinois and Florida. Different search routines can settle on different donor mixes that fit almost equally well before treatment.
+
+### Exercise 8
+
+Add `#| cache: true` to that chunk and render.
+
+In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-8
+#| echo: false
+learnr2::question(
+  "Add #| cache: true to that chunk and render. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+synthetic-control $ ls
+analysis.html  analysis.qmd  analysis_cache  analysis_files
+```
+
+###
+
+Fitting synthetic Texas takes about three seconds, nearly all of it spent searching for how much each predictor should count. The cache saves `dataprep_out` and `synth_out`, so later renders skip that search.
+
+### Exercise 9
+
+The editor's Source Control change count has jumped, because rendering made the new `analysis_cache` directory. Add `analysis_cache` to `.gitignore`, on its own line, and the count drops back.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-9
+#| echo: false
+learnr2::question(
+  "The editor's Source Control change count has jumped, because rendering made the new analysis_cache directory. Add analysis_cache to .gitignore, on its own line, and the count drops back. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+analysis_cache
+```
+
+###
+
+Synthetic control first appeared in Abadie and Gardeazabal (2003), a study of what terrorism cost the economy of the Basque Country. It spread widely once Abadie, Diamond, and Hainmueller (2010) released software for R and Stata with their study of a California tobacco law.
+
+### Exercise 10
+
+Start a new chunk that compares Texas, synthetic Texas, and the average donor on every predictor. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-10
+#| echo: false
+learnr2::question(
+  "Start a new chunk that compares Texas, synthetic Texas, and the average donor on every predictor. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-10-answer
+#| echo: true
+synth.tab(synth_out, dataprep_out)$tab.pred
+```
+
+###
+
+In 1992 the average donor held about 6,972 Black men in prison, a quarter of Texas's 27,568, while synthetic Texas held about 25,035. The chapter calls this a balance table, though with one treated unit and one synthetic control there is nothing to test, only numbers to compare.
+
+### Exercise 11
+
+Replace the code in that chunk so that it shows how much each predictor counted when the weights were chosen. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows how much each predictor counted when the weights were chosen. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-11-answer
+#| echo: true
+synth.tab(synth_out, dataprep_out)$tab.v
+```
+
+###
+
+These are the diagonal entries of the chapter's *importance matrix* $V$, and **Synth** chooses them to make the root mean squared prediction error (RMSPE) of the prisoner counts from 1985 to 1992 as small as possible. The counts for 1991 and 1992 matter most, at 0.15 and 0.185, while `poverty` and `perc1519` get no weight at all.
+
+### Exercise 12
+
+Replace the code in that chunk so that it shows, for each year from 1985 to 2000, the number of Black men in prison in Texas and in synthetic Texas, and the gap between them. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-12
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows, for each year from 1985 to 2000, the number of Black men in prison in Texas and in synthetic Texas, and the gap between them. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-12-answer
+#| echo: true
+tibble(
+  year = 1985:2000,
+  texas = as.numeric(dataprep_out$Y1plot),
+  synthetic = as.numeric(dataprep_out$Y0plot %*% synth_out$solution.w),
+  gap = texas - synthetic
+) |>
+  print(n = 16)
+```
+
+###
+
+From 1994 on, the estimated effect for each year, $Y_{1t} - \sum_{j=2}^{J+1} w_j^* Y_{jt}$, is large: 12,673 more Black men in prison in 1994, 26,387 in 1995, and 27,681 in 2000. Before 1994 the gaps are much smaller but not zero, running from -1,584 in 1989 to 2,533 in 1992.
+
+### Exercise 13
+
+Replace the code in that chunk so that it plots the number of Black men in prison in Texas and in synthetic Texas over time, as two lines, with a vertical line at 1993. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: synthetic-texas-13
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the number of Black men in prison in Texas and in synthetic Texas over time, as two lines, with a vertical line at 1993. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-13-answer
+#| echo: true
+#| fig-alt: "Line chart of the number of Black men in prison from 1985 to 2000, with one line for texas and one for synthetic and a vertical line at 1993. The two lines run close together, rising from about 12,000 to about 28,000, until 1993, after which the texas line jumps above 55,000 by 1995 while the synthetic line rises slowly to about 34,000."
+tibble(
+  year = 1985:2000,
+  texas = as.numeric(dataprep_out$Y1plot),
+  synthetic = as.numeric(dataprep_out$Y0plot %*% synth_out$solution.w)
+) |>
+  pivot_longer(c(texas, synthetic), names_to = "unit", values_to = "prisoners") |>
+  ggplot(aes(x = year, y = prisoners, color = unit)) +
+  geom_line() +
+  geom_vline(xintercept = 1993)
+```
+
+###
+
+Card's 1990 study of the Mariel boatlift compared Miami with four cities he picked himself, and synthetic control replaces that kind of judgment with weights chosen by the data. As in regression discontinuity, the main evidence is a picture: two lines that agree before treatment and part afterward.
+
+### Exercise 14
+
+Improve the plot. Label the two lines in words and show the counts with commas. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: synthetic-texas-14
+#| echo: false
+learnr2::question(
+  "Improve the plot. Label the two lines in words and show the counts with commas. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: synthetic-texas-14-answer
+#| echo: true
+#| fig-alt: "Line chart of the number of Black men in prison in Texas and in synthetic Texas from 1985 to 2000, with a dashed vertical line at 1993. The lines track each other until 1993, then Texas climbs to about 62,000 by 2000 while synthetic Texas reaches only about 34,000, a gap of about 27,700."
+tibble(
+  year = 1985:2000,
+  Texas = as.numeric(dataprep_out$Y1plot),
+  `Synthetic Texas` = as.numeric(dataprep_out$Y0plot %*% synth_out$solution.w)
+) |>
+  pivot_longer(-year, names_to = "unit", values_to = "prisoners") |>
+  ggplot(aes(x = year, y = prisoners, color = unit)) +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = 1993, linetype = "dashed") +
+  scale_y_continuous(labels = scales::label_comma()) +
+  theme_minimal() +
+  labs(
+    title = "Black Men in Prison in Texas and Synthetic Texas, 1985–2000",
+    subtitle = "By 2000, Texas held about 27,700 more Black men in prison than synthetic Texas,\nwhich tracks it closely before 1993",
+    x = "Year",
+    y = "Black men in prison",
+    color = NULL,
+    caption = "Source: Cunningham and Kang (2019), via the causaldata package"
+  )
+```
+
+###
+
+The chapter grounds this method in a *factor model*, $Y^0_{it} = \alpha_t + \theta_t Z_i + \lambda_t u_i + \varepsilon_{it}$, in which each unit's unmeasured traits $u_i$ meet shocks $\lambda_t$ common to every unit. A donor mix that tracks Texas closely over many years before treatment probably shares Texas's $u_i$, and so can stand in for Texas afterward.
+
+### Exercise 15
+
+Describe what this graphic shows.
+
+```{r}
+#| label: synthetic-texas-15
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the number of Black men in prison in Texas and in synthetic Texas, a weighted average of other states, from 1985 to 2000. The two lines stay close until 1993, then Texas jumps to about 62,000 by 2000 while synthetic Texas reaches only about 34,000.
+
+###
+
+The chapter's own first example is California's Proposition 99, a 1988 law that raised the cigarette tax by 25 cents a pack, where cigarette sales in synthetic California stay well above those in the real state after the law. Sales were falling across the country already, so only a counterfactual built from other states shows how much of California's decline the law caused.
+
+### Exercise 16
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Fit synthetic Texas
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: synthetic-texas-16
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Fit synthetic Texas In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+5c81d2e (HEAD -> main, origin/main) Fit synthetic Texas
+a47f0b3 Create analysis.qmd
+1e9c6d0 Initial commit
+```
+
+###
+
+A synthetic control lays its weights out for anyone to see, so a skeptic can object that California makes up nearly half of synthetic Texas. A regression also weights the untreated units, sometimes negatively, but almost nobody prints those weights, so the same objection never comes up.
+
+## Placebo inference
+
+With one treated state, there is no sampling distribution to lean on. The chapter instead pretends, in turn, that each untreated state was the one treated in 1993, refits the synthetic control, and asks how unusual Texas's gap is among all of these placebos.
+
+### Exercise 1
+
+Start a new chunk that fits a quicker synthetic Texas, using as predictors only Texas's prisoner counts in each year from 1985 to 1992, with every year counting equally. Show the five largest donor weights. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placebo-inference-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that fits a quicker synthetic Texas, using as predictors only Texas's prisoner counts in each year from 1985 to 1992, with every year counting equally. Show the five largest donor weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placebo-inference-1-answer
+#| echo: true
+quick_prep <- dataprep(
+  foo = as.data.frame(texas),
+  special.predictors = map(1985:1992, \(year) list("bmprison", year, "mean")),
+  time.predictors.prior = 1985:1992,
+  dependent = "bmprison",
+  unit.variable = "statefip",
+  unit.names.variable = "state",
+  time.variable = "year",
+  treatment.identifier = 48,
+  controls.identifier = setdiff(unique(texas$statefip), 48),
+  time.optimize.ssr = 1985:1992,
+  time.plot = 1985:2000
+)
+
+quick_synth <- synth(quick_prep, custom.v = rep(1, 8))
+
+synth.tab(quick_synth, quick_prep)$tab.w |>
+  arrange(desc(w.weights)) |>
+  head(5)
+```
+
+###
+
+Fixing the importance weights skips their search, so this fit takes a few milliseconds instead of about three seconds, which matters when it must run 51 times. The donors change completely, to 0.453 New York, 0.334 Illinois, and 0.213 Florida, and Ferman, Pinto, and Possebom (2020) warn that results this sensitive to the choice of predictors invite cherry-picking.
+
+### Exercise 2
+
+Replace the code in that chunk with a function, `placebo_gaps()`, that takes a state's FIPS code, fits this quicker synthetic control with that state treated and the other 50 units as donors, and returns each year's gap. Show its result for Texas. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placebo-inference-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a function, placebo_gaps(), that takes a state's FIPS code, fits this quicker synthetic control with that state treated and the other 50 units as donors, and returns each year's gap. Show its result for Texas. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placebo-inference-2-answer
+#| echo: true
+placebo_gaps <- function(fips) {
+  prep <- dataprep(
+    foo = as.data.frame(texas),
+    special.predictors = map(1985:1992, \(year) list("bmprison", year, "mean")),
+    time.predictors.prior = 1985:1992,
+    dependent = "bmprison",
+    unit.variable = "statefip",
+    unit.names.variable = "state",
+    time.variable = "year",
+    treatment.identifier = fips,
+    controls.identifier = setdiff(unique(texas$statefip), fips),
+    time.optimize.ssr = 1985:1992,
+    time.plot = 1985:2000
+  )
+  fit <- synth(prep, custom.v = rep(1, 8))
+  tibble(
+    statefip = fips,
+    year = 1985:2000,
+    gap = as.numeric(prep$Y1plot - prep$Y0plot %*% fit$solution.w)
+  )
+}
+
+placebo_gaps(48) |>
+  print(n = 16)
+```
+
+###
+
+The quicker synthetic Texas gives gaps of 24,729 in 1995 and 29,665 in 2000, close to the full model's 26,387 and 27,681. Its largest miss before treatment, 2,084, comes in 1992, the year Texas's count jumped by more than 4,000.
+
+### Exercise 3
+
+In the same chunk, replace the result for Texas with `placebos`, the gaps for all 51 units, each treated in turn, and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placebo-inference-3
+#| echo: false
+learnr2::question(
+  "In the same chunk, replace the result for Texas with placebos, the gaps for all 51 units, each treated in turn, and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placebo-inference-3-answer
+#| echo: true
+placebo_gaps <- function(fips) {
+  prep <- dataprep(
+    foo = as.data.frame(texas),
+    special.predictors = map(1985:1992, \(year) list("bmprison", year, "mean")),
+    time.predictors.prior = 1985:1992,
+    dependent = "bmprison",
+    unit.variable = "statefip",
+    unit.names.variable = "state",
+    time.variable = "year",
+    treatment.identifier = fips,
+    controls.identifier = setdiff(unique(texas$statefip), fips),
+    time.optimize.ssr = 1985:1992,
+    time.plot = 1985:2000
+  )
+  fit <- synth(prep, custom.v = rep(1, 8))
+  tibble(
+    statefip = fips,
+    year = 1985:2000,
+    gap = as.numeric(prep$Y1plot - prep$Y0plot %*% fit$solution.w)
+  )
+}
+
+placebos <- map(unique(texas$statefip), placebo_gaps) |>
+  list_rbind()
+
+placebos
+```
+
+The rest of this section uses `placebos`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+Each placebo pretends that some other state was the one treated in 1993, so its gap shows how large a gap an imperfect fit produces with no Texas-style shock at all. Comparing the real gap with these placebo gaps is the randomization inference of the chapter on potential outcomes, with the treatment reassigned across places, and so it is called an *in-space placebo* test.
+
+### Exercise 4
+
+In your own words, what is an in-space placebo test?
+
+```{r}
+#| label: placebo-inference-4
+#| echo: false
+learnr2::question(
+  "In your own words, what is an in-space placebo test?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+An in-space placebo test fits the same synthetic control to every untreated unit, as if each had been treated instead. If the treated unit's gap is extreme compared with all of those placebo gaps, the effect is unlikely to be just the noise of an imperfect fit.
+
+###
+
+The null hypothesis behind the test is that the treatment had no effect at all on any unit, which Firpo and Possebom (2018) call "no treatment effect whatsoever." It is the same sharp null that Fisher tested by reshuffling a randomized treatment.
+
+### Exercise 5
+
+Start a new chunk that shows, for each unit, the RMSPE of its gaps before 1993 and from 1993 on, and the ratio of the second to the first, sorted from the largest ratio. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placebo-inference-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk that shows, for each unit, the RMSPE of its gaps before 1993 and from 1993 on, and the ratio of the second to the first, sorted from the largest ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placebo-inference-5-answer
+#| echo: true
+placebos |>
+  summarize(
+    pre = sqrt(mean(gap[year < 1993]^2)),
+    post = sqrt(mean(gap[year >= 1993]^2)),
+    .by = statefip
+  ) |>
+  mutate(ratio = post / pre) |>
+  left_join(distinct(texas, statefip, state), by = join_by(statefip)) |>
+  arrange(desc(ratio))
+```
+
+###
+
+The chapter's test statistic divides the RMSPE after treatment by the RMSPE before, so a big gap counts as unusual only when the fit before treatment was tight. Texas's ratio is 26.6, but six units have larger ones, led by Pennsylvania, whose near-perfect pre-treatment RMSPE of 5.39 inflates its ratio to 209.
+
+### Exercise 6
+
+Replace the code in that chunk so that it shows Texas's rank among the 51 ratios and the share of units whose ratio is at least as large as Texas's. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placebo-inference-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows Texas's rank among the 51 ratios and the share of units whose ratio is at least as large as Texas's. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placebo-inference-6-answer
+#| echo: true
+placebos |>
+  summarize(
+    pre = sqrt(mean(gap[year < 1993]^2)),
+    post = sqrt(mean(gap[year >= 1993]^2)),
+    .by = statefip
+  ) |>
+  mutate(ratio = post / pre) |>
+  summarize(
+    rank = sum(ratio >= ratio[statefip == 48]),
+    p_value = mean(ratio >= ratio[statefip == 48])
+  )
+```
+
+###
+
+The exact p-value is Texas's rank divided by the number of units, 7 of 51, or 0.137, well above the 5% level the chapter uses. The book's Stata run of the full model, which searches for importance weights in every placebo fit, ranks Texas's ratio the highest of all, so the verdict depends on the specification as well as the data.
+
+### Exercise 7
+
+Replace the code in that chunk so that it shows the RMSPE table again, this time sorted from the largest RMSPE from 1993 on. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placebo-inference-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the RMSPE table again, this time sorted from the largest RMSPE from 1993 on. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placebo-inference-7-answer
+#| echo: true
+placebos |>
+  summarize(
+    pre = sqrt(mean(gap[year < 1993]^2)),
+    post = sqrt(mean(gap[year >= 1993]^2)),
+    .by = statefip
+  ) |>
+  mutate(ratio = post / pre) |>
+  left_join(distinct(texas, statefip, state), by = join_by(statefip)) |>
+  arrange(desc(post))
+```
+
+###
+
+Sorted by the RMSPE after treatment, Texas is far ahead, at 23,476 against 14,288 for New York, the next unit. Its ratio is held down by a pre-treatment RMSPE of 882, which only California and New York exceed.
+
+### Exercise 8
+
+Replace the code in that chunk so that it lists the five states with the most Black men in prison in 1992. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placebo-inference-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it lists the five states with the most Black men in prison in 1992. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placebo-inference-8-answer
+#| echo: true
+texas |>
+  filter(year == 1992) |>
+  slice_max(bmprison, n = 5) |>
+  select(state, bmprison)
+```
+
+###
+
+Only California and New York held more Black men in prison than Texas in 1992, so a weighted average that matches Texas must lean on the few big states, and even a close fit misses by hundreds of prisoners. The chapter's term for the reachable range is the *convex hull*: a synthetic control fits well only when the treated unit lies inside what non-negative weights on the donors can produce, and California, the largest, lies outside it.
+
+### Exercise 9
+
+Replace the code in that chunk so that it plots every unit's gap over time as a thin gray line, with Texas's gap as a thicker black line and a vertical line at 1993. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: placebo-inference-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots every unit's gap over time as a thin gray line, with Texas's gap as a thicker black line and a vertical line at 1993. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placebo-inference-9-answer
+#| echo: true
+#| fig-alt: "Line chart of the gap between each of the 51 units and its synthetic control from 1985 to 2000, gray for the placebo units and black for Texas, with a vertical line at 1993. Before 1993 most gaps stay near zero, and after 1993 the Texas line rises to about 30,000 while the placebo lines spread out between about -20,000 and 12,000."
+placebos |>
+  ggplot(aes(x = year, y = gap, group = statefip)) +
+  geom_line(color = "gray") +
+  geom_line(data = filter(placebos, statefip == 48), color = "black", linewidth = 1) +
+  geom_vline(xintercept = 1993)
+```
+
+###
+
+The gray line that climbs to about 6,000 before 1993 is California, whose synthetic control can never match it. To keep such poorly fit placebos from crowding the picture, the chapter drops any whose pre-treatment RMSPE is more than twice the treated unit's, which here would remove California alone.
+
+### Exercise 10
+
+Improve the plot. Show the gaps with commas. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: placebo-inference-10
+#| echo: false
+learnr2::question(
+  "Improve the plot. Show the gaps with commas. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placebo-inference-10-answer
+#| echo: true
+#| fig-alt: "Line chart of the gap in Black men in prison between each of 51 units and its synthetic control from 1985 to 2000, with Texas in black, the 50 placebo units in gray, and a dashed vertical line at 1993. After 1993 Texas's gap climbs to about 30,000 by 2000, far above the gap of every placebo unit."
+placebos |>
+  ggplot(aes(x = year, y = gap, group = statefip)) +
+  geom_line(color = "gray") +
+  geom_line(data = filter(placebos, statefip == 48), color = "black", linewidth = 1) +
+  geom_vline(xintercept = 1993, linetype = "dashed") +
+  scale_y_continuous(labels = scales::label_comma()) +
+  theme_minimal() +
+  labs(
+    title = "Gap Between Each Unit and Its Synthetic Control, 1985–2000",
+    subtitle = "After 1993, Texas's gap climbs to about 30,000, far above that of any of\nthe 50 placebo units",
+    x = "Year",
+    y = "Gap in Black men in prison",
+    caption = "Source: Cunningham and Kang (2019), via the causaldata package"
+  )
+```
+
+###
+
+The picture compares gaps in prisoners, while the ratio test scales each gap by how well its synthetic control fit before 1993. Texas is one of the largest states, so even a close fit misses by hundreds of prisoners, which shrinks its ratio and leaves a p-value of 0.137 although its gap is the largest of all.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: placebo-inference-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows, for Texas and each of the 50 placebo units, the gap between the unit and its synthetic control from 1985 to 2000. Before 1993 the gaps stay near zero except California's, and after 1993 Texas's gap rises to about 30,000, far above every placebo gap.
+
+###
+
+When the fit before treatment is imperfect, the augmented synthetic control of Ben-Michael, Feller, and Rothstein (2021) estimates the leftover bias with a ridge regression and removes it, at the cost of some negative weights. The chapter finds that for Texas the correction changes almost nothing, because the fit is already close.
+
+## Summary
+
+This tutorial covered [Chapter 11: Synthetic Control](https://mixtape.scunning.com/11-Synthetic_Control.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You have learned how a synthetic control builds the missing counterfactual for a single treated unit from a weighted average of untreated ones, and how in-space placebos judge whether its estimate is unusual, using the expansion of Texas prisons in 1993.
+
+For the method and its placebo test in full, read ["Synthetic Control Methods for Comparative Case Studies: Estimating the Effect of California's Tobacco Control Program"](https://doi.org/10.1198/jasa.2009.ap08746) by Alberto Abadie, Alexis Diamond, and Jens Hainmueller, in the *Journal of the American Statistical Association*. For what to do when the fit before treatment is poor, read ["The Augmented Synthetic Control Method"](https://doi.org/10.1080/01621459.2021.1929245) by Eli Ben-Michael, Avi Feller, and Jesse Rothstein.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/synthetic-control/blob/main/analysis.qmd
+```
+
+###
+
+Matrix completion, from Athey and coauthors (2021), treats the untreated outcomes as a table of units by years with the treated cells missing, and fills them in by assuming the table is driven by a few common factors. Unlike the original synthetic control, it handles many treated units that start treatment at different times.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/synthetic-control/
+```
+
+###
+
+The book ends with synthetic difference-in-differences, from Arkhangelsky and coauthors (2021), which weights both the donor units and the pre-treatment years and then runs a weighted two-way fixed effects regression. Its synthetic control may differ from the treated unit by a constant, so it needs only parallel trends after reweighting, not a close match in levels.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "synthetic-control")
+```
