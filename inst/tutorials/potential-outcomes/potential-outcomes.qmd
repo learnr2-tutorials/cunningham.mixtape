@@ -1,0 +1,1097 @@
+---
+title: "Potential Outcomes and Randomization"
+subtitle: "Potential and realized outcomes, the ATE, ATT and ATU, selection bias, randomization, and randomization inference, with a simulated hospital and a field experiment in Malawi."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 3
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 3: Potential Outcomes and Randomization](https://mixtape.scunning.com/03-Potential_Outcomes_and_Randomization.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You will learn how potential outcomes define a causal effect, why a simple comparison of treated and untreated people can mislead, and how randomization repairs it, using a simulated hospital and a field experiment in Malawi. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `potential-outcomes`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Potential Outcomes and Randomization"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named potential-outcomes. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Potential Outcomes and Randomization\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+A causal effect compares two versions of the world that differ in a single choice, such as whether a man with a headache takes an aspirin. Only one version ever happens, and the other, the *counterfactual*, exists only as a thought experiment.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, **[fixest](https://lrberge.github.io/fixest/)**, and **[causaldata](https://nickch-k.github.io/causaldata/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, fixest, and causaldata, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+```
+
+###
+
+**fixest** fits linear regressions quickly and reports robust and clustered standard errors, and the book's R code uses it throughout. **causaldata** holds many of the book's datasets, so nothing in this tutorial needs downloading.
+
+## Perfect and bad doctors
+
+The chapter imagines 100,000 COVID patients, each with two potential lifespans: $Y^1_i$ years if put on a ventilator and $Y^0_i$ years if not. Because we simulate them, we can see both, which no real dataset ever allows.
+
+### Exercise 1
+
+Add a chunk that sets the seed to 20200403 and makes `patients`, a tibble of 100,000 people. Draw `y0` from a normal distribution with mean 9.4 and standard deviation 4, then `y1` with mean 10 and standard deviation 4, raising negative values to zero. Add `delta`, their difference. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that sets the seed to 20200403 and makes patients, a tibble of 100,000 people. Draw y0 from a normal distribution with mean 9.4 and standard deviation 4, then y1 with mean 10 and standard deviation 4, raising negative values to zero. Add delta, their difference. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-1-answer
+#| echo: true
+set.seed(20200403)
+
+patients <- tibble(
+  y0 = pmax(rnorm(100000, mean = 9.4, sd = 4), 0),
+  y1 = pmax(rnorm(100000, mean = 10, sd = 4), 0),
+  delta = y1 - y0
+)
+
+patients
+```
+
+###
+
+Each row holds both potential outcomes and the *individual treatment effect*, $\delta_i = Y^1_i - Y^0_i$. A ventilator would give the first patient 6.33 more years and cost the third patient 7.60 years.
+
+### Exercise 2
+
+In the same chunk, add the choice of the Perfect Doctor, who knows every patient's `delta`: `vents` is 1 when `delta` is above zero and 0 otherwise. Add `y`, the lifespan each patient actually lives under that choice. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-2
+#| echo: false
+learnr2::question(
+  "In the same chunk, add the choice of the Perfect Doctor, who knows every patient's delta: vents is 1 when delta is above zero and 0 otherwise. Add y, the lifespan each patient actually lives under that choice. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-2-answer
+#| echo: true
+set.seed(20200403)
+
+patients <- tibble(
+  y0 = pmax(rnorm(100000, mean = 9.4, sd = 4), 0),
+  y1 = pmax(rnorm(100000, mean = 10, sd = 4), 0),
+  delta = y1 - y0,
+  vents = if_else(delta > 0, 1, 0),
+  y = if_else(vents == 1, y1, y0)
+)
+
+patients
+```
+
+The rest of this section uses `patients`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+The *switching equation*, $Y_i = D_iY^1_i + (1 - D_i)Y^0_i$, turns two potential outcomes into the one realized outcome, where $D_i$ is the treatment, here `vents`. A real dataset would hold only `vents` and `y`, never the other potential outcome.
+
+### Exercise 3
+
+Start a new chunk, below the one that makes the data, that shows the average of `delta` and the share of patients whose `delta` is above zero. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-3
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes the data, that shows the average of delta and the share of patients whose delta is above zero. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-3-answer
+#| echo: true
+patients |>
+  summarize(ate = mean(delta), helped = mean(delta > 0))
+```
+
+###
+
+The *average treatment effect*, $\text{ATE} = E[Y^1_i - Y^0_i]$, is 0.585 years, yet only 54.1% of patients gain from a ventilator. When the effect differs from one person to the next, treatment effects are *heterogeneous*.
+
+### Exercise 4
+
+Replace the code in that chunk so that it shows the average of `delta`, and the number of patients, for each value of `vents`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the average of delta, and the number of patients, for each value of vents. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-4-answer
+#| echo: true
+patients |>
+  summarize(effect = mean(delta), n = n(), .by = vents)
+```
+
+###
+
+The average effect among the treated, the *ATT*, is 4.72 years, and among the untreated, the *ATU*, it is -4.28 years. The ATE is their weighted average, $\text{ATE} = \pi \cdot \text{ATT} + (1 - \pi) \cdot \text{ATU}$, where $\pi$ is the share on ventilators, 54,054 of 100,000.
+
+### Exercise 5
+
+Replace the code in that chunk so that it shows the average realized lifespan, `y`, of patients on ventilators minus that of patients off them. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the average realized lifespan, y, of patients on ventilators minus that of patients off them. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-5-answer
+#| echo: true
+patients |>
+  summarize(sdo = mean(y[vents == 1]) - mean(y[vents == 0]))
+```
+
+###
+
+This *simple difference in mean outcomes*, the SDO, is 0.226 years, well under the true ATE of 0.585. It is all that someone who sees only `vents` and `y` can compute, and here it understates the benefit of ventilators by more than half.
+
+### Exercise 6
+
+Replace the code in that chunk so that it shows the average of `y0` for each value of `vents`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the average of y0 for each value of vents. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-6-answer
+#| echo: true
+patients |>
+  summarize(mean_y0 = mean(y0), .by = vents)
+```
+
+###
+
+Without ventilators, the patients the doctor put on them would have lived 7.34 years on average, against 11.8 for the rest. That gap in $Y^0$, $E[Y^0 \mid D = 1] - E[Y^0 \mid D = 0]$, about -4.5 years, is *selection bias*.
+
+### Exercise 7
+
+In your own words, what is selection bias?
+
+```{r}
+#| label: perfect-and-bad-doctors-7
+#| echo: false
+learnr2::question(
+  "In your own words, what is selection bias?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Selection bias is a difference between the treated and untreated groups in the outcome they would have had without the treatment. Here, the patients on ventilators would have lived about 4.5 fewer years than the others even without ventilators.
+
+###
+
+In causal inference, selection bias does not mean an unrepresentative sample, the sense the phrase often has elsewhere. It comes from the way people are sorted into treatment, here by a doctor who put the sickest patients on ventilators.
+
+### Exercise 8
+
+Replace the code in that chunk so that it shows five numbers: the ATE, the selection bias, the heterogeneous treatment effect bias, $(1 - \pi)(\text{ATT} - \text{ATU})$, the sum of those three, and the SDO. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows five numbers: the ATE, the selection bias, the heterogeneous treatment effect bias, (1 - pi)(ATT - ATU), the sum of those three, and the SDO. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-8-answer
+#| echo: true
+patients |>
+  summarize(
+    ate = mean(delta),
+    selection_bias = mean(y0[vents == 1]) - mean(y0[vents == 0]),
+    hte_bias = (1 - mean(vents)) *
+      (mean(delta[vents == 1]) - mean(delta[vents == 0])),
+    total = ate + selection_bias + hte_bias,
+    sdo = mean(y[vents == 1]) - mean(y[vents == 0])
+  )
+```
+
+###
+
+The chapter shows that the SDO always equals the ATE plus selection bias plus heterogeneous treatment effect bias, an identity that follows from the definitions alone. Here a selection bias of -4.50 years and a heterogeneous treatment effect bias of 4.14 years nearly cancel, leaving an SDO of 0.226 in place of 0.585.
+
+### Exercise 9
+
+Replace the code in that chunk so that it regresses `y` on `vents`, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses y on vents, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-9-answer
+#| echo: true
+feols(y ~ vents, data = patients, vcov = "hetero")
+```
+
+###
+
+The coefficient on `vents`, 0.225653, is exactly the SDO, because regressing an outcome on a treatment coded 0 and 1 compares the two group means. A regression on its own does nothing about selection bias.
+
+### Exercise 10
+
+The Bad Doctor ignores his patients: he puts the first 50,000 on ventilators and the rest on nothing. Replace the code in that chunk so that it applies his rule to the same patients and shows the same five numbers as before. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-10
+#| echo: false
+learnr2::question(
+  "The Bad Doctor ignores his patients: he puts the first 50,000 on ventilators and the rest on nothing. Replace the code in that chunk so that it applies his rule to the same patients and shows the same five numbers as before. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-10-answer
+#| echo: true
+patients |>
+  mutate(
+    vents = if_else(row_number() <= 50000, 1, 0),
+    y = if_else(vents == 1, y1, y0)
+  ) |>
+  summarize(
+    ate = mean(delta),
+    selection_bias = mean(y0[vents == 1]) - mean(y0[vents == 0]),
+    hte_bias = (1 - mean(vents)) *
+      (mean(delta[vents == 1]) - mean(delta[vents == 0])),
+    total = ate + selection_bias + hte_bias,
+    sdo = mean(y[vents == 1]) - mean(y[vents == 0])
+  )
+```
+
+###
+
+With the same patients, the Bad Doctor's selection bias is only 0.0337 years, and his SDO of 0.600 lands close to the ATE of 0.585. His rule ignores every potential outcome, written $(Y^1, Y^0) \perp\!\!\!\perp D$, and this *independence* is exactly what randomization guarantees.
+
+### Exercise 11
+
+Replace the code in that chunk so that it stacks the two doctors' versions of `patients` and plots the density of `y0` for patients on and off a ventilator, with one panel for each doctor. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: perfect-and-bad-doctors-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it stacks the two doctors' versions of patients and plots the density of y0 for patients on and off a ventilator, with one panel for each doctor. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-11-answer
+#| echo: true
+#| fig-alt: "Density plots of y0, from 0 to about 25, with two filled curves for vents equal to 0 and 1, in one panel for the Bad Doctor and one for the Perfect Doctor. In the Bad Doctor panel the two curves lie on top of each other, while in the Perfect Doctor panel the curve for vents equal to 1 sits well to the left of the other."
+bind_rows(
+  "Perfect Doctor" = patients,
+  "Bad Doctor" = patients |>
+    mutate(vents = if_else(row_number() <= 50000, 1, 0)),
+  .id = "doctor"
+) |>
+  ggplot(aes(x = y0, fill = factor(vents))) +
+  geom_density(alpha = 0.5) +
+  facet_wrap(~ doctor)
+```
+
+###
+
+Under the Perfect Doctor, the patients on ventilators are the ones who would have died soonest without one, so their curve sits to the left. Under the Bad Doctor, the two groups have the same distribution of $Y^0$, which is why his selection bias is close to zero.
+
+### Exercise 12
+
+Improve the plot. Label the two groups in words. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Remove the y-axis, whose density values mean little. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: perfect-and-bad-doctors-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Label the two groups in words. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Remove the y-axis, whose density values mean little. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: perfect-and-bad-doctors-12-answer
+#| echo: true
+#| fig-alt: "Density plots of years of life without a ventilator, from 0 to about 25, for patients on and off a ventilator, with one panel for the Bad Doctor and one for the Perfect Doctor. The Perfect Doctor puts the patients with the shortest lives without a ventilator on one, while the Bad Doctor's two groups have the same distribution."
+bind_rows(
+  "Perfect Doctor" = patients,
+  "Bad Doctor" = patients |>
+    mutate(vents = if_else(row_number() <= 50000, 1, 0)),
+  .id = "doctor"
+) |>
+  mutate(
+    group = if_else(vents == 1, "On a ventilator", "Not on a ventilator")
+  ) |>
+  ggplot(aes(x = y0, fill = group)) +
+  geom_density(alpha = 0.5) +
+  facet_wrap(~ doctor) +
+  theme_minimal() +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank()) +
+  labs(
+    title = "Years of Life Without a Ventilator, by Doctor and Treatment",
+    subtitle = "The Perfect Doctor puts the patients who would die soonest on ventilators,\nwhile the Bad Doctor's two groups look alike",
+    x = "Years of life without a ventilator",
+    y = NULL,
+    fill = NULL,
+    caption = "Source: simulation of 100,000 patients from Cunningham, Causal Inference: The Remix, Chapter 3"
+  )
+```
+
+###
+
+The patients and the ATE are identical in both panels. Only the rule that chooses who gets a ventilator differs, and that rule alone decides whether the SDO can be trusted.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: perfect-and-bad-doctors-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows how long each patient would live without a ventilator, split by whether the doctor put them on one. The Perfect Doctor treats the patients who would die soonest, so the two groups differ, while under the Bad Doctor the two groups look the same.
+
+###
+
+The Perfect Doctor stands for any process in which people get a treatment because it is expected to help them, which the chapter calls *sorting on treatment gains*. Such sorting is the main reason correlations in observational data so often mislead.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare the perfect and bad doctors
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: perfect-and-bad-doctors-14
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare the perfect and bad doctors In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+4b7e2c1 (HEAD -> main, origin/main) Compare the perfect and bad doctors
+9a03f5d Create analysis.qmd
+1c6d8e0 Initial commit
+```
+
+###
+
+A cause can leave no correlation at all: a sailor who steers against every gust moves her rudder constantly while her boat travels in a straight line. The rudder matters, but the way she chooses its position hides that from anyone who looks only at the data.
+
+## Learning HIV status
+
+Thornton (2008) ran a randomized experiment in rural Malawi. After an HIV test, people got a voucher worth between nothing and about three dollars, to be redeemed when they returned to a center to learn their result.
+
+### Exercise 1
+
+Add a new chunk that prints `thornton_hiv`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-hiv-status-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk that prints thornton_hiv. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-1-answer
+#| echo: true
+thornton_hiv
+```
+
+###
+
+Each row is one person: `got` records whether they learned their result, `any` whether they were offered any incentive, and `tinc` how much. `distvct` is the distance in kilometers to the center that gave out results, whose location Thornton also chose at random.
+
+### Exercise 2
+
+In the R Terminal, run `?causaldata::thornton_hiv`. Copy and paste the Description and the Source sections.
+
+```{r}
+#| label: learning-hiv-status-2
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?causaldata::thornton_hiv. Copy and paste the Description and the Source sections.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     'thornton_hiv' comes from an experiment in Malawi looking at
+     whether cash incentives could encourage people to learn the
+     results of their HIV tests.
+
+Source:
+
+     Thornton, Rebecca L. 2008. 'The Demand for, and Impact of,
+     Learning Hiv Status.' American Economic Review 98 (5): 1829–63.
+```
+
+###
+
+The help page gives no units, and the label stored with `tinc` says kwacha, Malawi's currency. Yet its values run from 0 to 2.84 in steps of about 0.095, which fit the chapter's vouchers of up to about three dollars, so they are almost surely dollars.
+
+### Exercise 3
+
+Replace the code in that chunk so that it counts the rows for each value of `any`, including missing values. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-hiv-status-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it counts the rows for each value of any, including missing values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-3-answer
+#| echo: true
+thornton_hiv |>
+  count(any)
+```
+
+###
+
+For 1,919 of the 4,820 rows, about 40%, no incentive is recorded at all. People with no treatment assignment cannot be part of a comparison of the treated and the untreated.
+
+### Exercise 4
+
+Replace the code in that chunk so that it shows, for the rows with a missing `any`, how many there are and how many have a known `got` and a known `tinc`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-hiv-status-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows, for the rows with a missing any, how many there are and how many have a known got and a known tinc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-4-answer
+#| echo: true
+thornton_hiv |>
+  filter(is.na(any)) |>
+  summarize(n = n(), known_got = sum(!is.na(got)), known_tinc = sum(!is.na(tinc)))
+```
+
+###
+
+Only 60 of these 1,919 people have a known result, and none has an incentive amount. The book drops every row with a missing `any`, and so do we.
+
+### Exercise 5
+
+Replace the code in that chunk so that it makes `hiv`, keeping only the rows where both `any` and `got` are known, and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-hiv-status-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it makes hiv, keeping only the rows where both any and got are known, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-5-answer
+#| echo: true
+hiv <- thornton_hiv |>
+  filter(!is.na(any), !is.na(got))
+
+hiv
+```
+
+The rest of this section uses `hiv`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+That leaves 2,834 people, after also dropping 67 who were assigned an incentive amount but have no recorded result. Dropping them assumes that whether a result went unrecorded had nothing to do with the incentive, an assumption worth stating.
+
+### Exercise 6
+
+Start a new chunk, below the one that makes `hiv`, that shows the share of people who learned their result, and the number of people, with and without an incentive. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-hiv-status-6
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes hiv, that shows the share of people who learned their result, and the number of people, with and without an incentive. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-6-answer
+#| echo: true
+hiv |>
+  summarize(learned = mean(got), n = n(), .by = any)
+```
+
+###
+
+With no incentive, 33.9% came back for their result, against 78.9% with one. Because the vouchers were assigned at random, this SDO of 45 percentage points estimates the average effect of an incentive.
+
+### Exercise 7
+
+Replace the code in that chunk so that it regresses `got` on `any`, with standard errors clustered by village. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-hiv-status-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses got on any, with standard errors clustered by village. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-7-answer
+#| echo: true
+feols(got ~ any, data = hiv, cluster = ~villnum)
+```
+
+###
+
+The note above the table says 4 people were dropped because their village is missing, so the coefficient of 0.451982 is the difference in shares for the other 2,830. Its clustered standard error, 0.022686, allows for people in the same village behaving alike.
+
+### Exercise 8
+
+Replace the code in that chunk so that it plots the share of people who learned their result at each incentive amount, with each point's size showing how many people were offered that amount. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: learning-hiv-status-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the share of people who learned their result at each incentive amount, with each point's size showing how many people were offered that amount. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-8-answer
+#| echo: true
+#| fig-alt: "Scatterplot of the share who learned their result, from about 0.34 to 1, against the incentive amount, from 0 to about 2.8, with point size showing the number of people. The point at zero sits near 0.34, the points for the smallest amounts jump to above 0.6, and the points level off around 0.85 for amounts above about 1.5."
+hiv |>
+  summarize(learned = mean(got), n = n(), .by = tinc) |>
+  ggplot(aes(x = tinc, y = learned, size = n)) +
+  geom_point()
+```
+
+###
+
+Even the smallest voucher, about 9 cents, raised the share who came back from 33.9% to 62.1%. Above about \$1.50 the points level off near 85%, the diminishing return to larger incentives that Thornton reported.
+
+### Exercise 9
+
+Fisher's *sharp null* says the incentive changed nobody's behavior, so each person's `got` would be the same under any assignment. Replace the code in that chunk so that it sets the seed to 2024, shuffles `any` among the people in `hiv`, and shows the difference in shares under the shuffled assignment. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-hiv-status-9
+#| echo: false
+learnr2::question(
+  "Fisher's sharp null says the incentive changed nobody's behavior, so each person's got would be the same under any assignment. Replace the code in that chunk so that it sets the seed to 2024, shuffles any among the people in hiv, and shows the difference in shares under the shuffled assignment. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-9-answer
+#| echo: true
+set.seed(2024)
+
+hiv |>
+  mutate(any = sample(any)) |>
+  summarize(difference = mean(got[any == 1]) - mean(got[any == 0]))
+```
+
+###
+
+If the sharp null is true, this made-up assignment was as likely as the real one, and it gives a difference of -0.0062. Shuffling keeps 2,211 people in the incentive group, just as in the experiment.
+
+### Exercise 10
+
+Replace the code in that chunk so that it sets the seed to 2024, makes `shuffles`, a tibble of the differences from 1,000 shuffles, and shows the smallest difference, the largest, and the share at least as large as the real difference, 0.451. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: learning-hiv-status-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it sets the seed to 2024, makes shuffles, a tibble of the differences from 1,000 shuffles, and shows the smallest difference, the largest, and the share at least as large as the real difference, 0.451. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-10-answer
+#| echo: true
+set.seed(2024)
+
+shuffles <- tibble(
+  difference = replicate(1000, {
+    shuffled <- sample(hiv$any)
+    mean(hiv$got[shuffled == 1]) - mean(hiv$got[shuffled == 0])
+  })
+)
+
+shuffles |>
+  summarize(
+    smallest = min(difference),
+    largest = max(difference),
+    p_value = mean(difference >= 0.451)
+  )
+```
+
+###
+
+The shuffled differences run only from -0.0700 to 0.0699, so not one of the 1,000 comes near 0.451 and the p-value is about 1 in 1,000 or less. Checking every possible assignment is out of the question, since there are more than $10^{646}$ ways to choose 2,211 of 2,834 people.
+
+### Exercise 11
+
+Replace the summary in that chunk with a histogram of the 1,000 shuffled differences, with a vertical line at the real difference of 0.451. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: learning-hiv-status-11
+#| echo: false
+learnr2::question(
+  "Replace the summary in that chunk with a histogram of the 1,000 shuffled differences, with a vertical line at the real difference of 0.451. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-11-answer
+#| echo: true
+#| fig-alt: "Histogram of 1,000 shuffled differences, all between about -0.07 and 0.07 and centered on zero, with a vertical line far to the right at 0.451."
+set.seed(2024)
+
+shuffles <- tibble(
+  difference = replicate(1000, {
+    shuffled <- sample(hiv$any)
+    mean(hiv$got[shuffled == 1]) - mean(hiv$got[shuffled == 0])
+  })
+)
+
+shuffles |>
+  ggplot(aes(x = difference)) +
+  geom_histogram(bins = 30) +
+  geom_vline(xintercept = 0.451)
+```
+
+###
+
+The shuffled differences pile up around zero in a narrow bell, and the real difference sits far off to the right. That gap is what an exact or approximate p-value from *randomization inference* measures, with no assumption about how outcomes are distributed.
+
+### Exercise 12
+
+Improve the plot. Show the differences as percentage points, and label the vertical line. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: learning-hiv-status-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Show the differences as percentage points, and label the vertical line. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: learning-hiv-status-12-answer
+#| echo: true
+#| fig-alt: "Histogram of the difference in the share who learned their HIV result under 1,000 random reassignments of the incentive, all between about -7 and 7 percentage points, with a labeled vertical line at the real difference of 45 points. No reassignment comes close to the real difference."
+set.seed(2024)
+
+shuffles <- tibble(
+  difference = replicate(1000, {
+    shuffled <- sample(hiv$any)
+    mean(hiv$got[shuffled == 1]) - mean(hiv$got[shuffled == 0])
+  })
+)
+
+shuffles |>
+  ggplot(aes(x = difference)) +
+  geom_histogram(bins = 30) +
+  geom_vline(xintercept = 0.451, linetype = "dashed") +
+  annotate("text", x = 0.44, y = 50, label = "Real difference", hjust = 1) +
+  scale_x_continuous(labels = scales::label_number(scale = 100, suffix = " points")) +
+  theme_minimal() +
+  labs(
+    title = "Incentive Effect on Learning HIV Results Under Random Reassignment",
+    subtitle = "None of 1,000 random reassignments comes within 38 points of the real\ndifference of 45 points",
+    x = "Difference in share who learned their result",
+    y = "Reassignments",
+    caption = "Source: Thornton (2008), thornton_hiv data from the causaldata package"
+  )
+```
+
+###
+
+Imbens and Rubin, whose treatment of randomization inference the chapter follows, point out that a test statistic other than the difference in means, such as a difference in medians or in ranks, guards against outliers. An outcome that is only 0 or 1, as here, has no outliers, so the difference in means serves well.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: learning-hiv-status-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The histogram shows the difference in the share who learned their HIV result between the incentive and no-incentive groups when the incentives are shuffled at random 1,000 times. The shuffled differences all lie within about 7 points of zero, far from the real difference of 45 points.
+
+###
+
+The chapter's other experiments include an eBay test in which ads on branded search terms barely changed sales, and a rice subsidy in China that showed some very poor households buying more rice when its price rose. Both questions are nearly impossible to settle without randomization, because ads and prices are set in response to demand.
+
+## Summary
+
+This tutorial covered [Chapter 3: Potential Outcomes and Randomization](https://mixtape.scunning.com/03-Potential_Outcomes_and_Randomization.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You have learned how potential outcomes define a causal effect, why a simple comparison of treated and untreated people can mislead, and how randomization repairs it, using a simulated hospital and a field experiment in Malawi.
+
+For the experiment itself, read Rebecca Thornton's article, ["The Demand for, and Impact of, Learning HIV Status"](https://www.aeaweb.org/articles?id=10.1257/aer.98.5.1829), in the *American Economic Review*. For potential outcomes and randomization inference in full, read [*Causal Inference for Statistics, Social, and Biomedical Sciences*](https://doi.org/10.1017/CBO9781139025751) by Guido Imbens and Donald Rubin.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/potential-outcomes/blob/main/analysis.qmd
+```
+
+###
+
+The chapter assumes SUTVA, the stable unit treatment value assumption: each person's potential outcomes depend only on their own treatment, with no spillovers from others and no hidden differences in dose. A vaccine that also protects the unvaccinated neighbors of those who get it breaks the first half of that assumption.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/potential-outcomes/
+```
+
+###
+
+The book traces design-based causal inference to two traditions that met in the 1980s and 1990s: the experimental statistics of Neyman, Fisher, and Rubin, and the labor economists of Princeton's Industrial Relations Section. Potential outcomes come from the first, and the natural experiments of later chapters owe much to the second.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "potential-outcomes")
+```
