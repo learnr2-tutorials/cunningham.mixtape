@@ -1,0 +1,1163 @@
+---
+title: "Unconfoundedness"
+subtitle: "Confounders, unconfoundedness and common support, subclassification with ATE and ATT weights, propensity scores, inverse probability weighting, and matching, with the Titanic and a job-training experiment."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 5
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+library(MatchIt)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 5: Unconfoundedness](https://mixtape.scunning.com/05-Causal_Cross_Sectional_Designs.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You will learn how to estimate a causal effect when treatment is as good as random only among people who share the same covariates, by subclassification, propensity scores, weighting, and matching, using the Titanic and a job-training experiment. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `unconfoundedness`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Unconfoundedness"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named unconfoundedness. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Unconfoundedness\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Some causal questions can never be settled by an experiment, such as whether a parent's methamphetamine use leads to child abuse. The chapter argues that when we give up randomization, the evidence we demand should become stronger, not weaker.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, **[fixest](https://lrberge.github.io/fixest/)**, **[causaldata](https://nickch-k.github.io/causaldata/)**, and **[MatchIt](https://kosukeimai.github.io/MatchIt/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, fixest, causaldata, and MatchIt, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fixest)
+library(causaldata)
+library(MatchIt)
+```
+
+###
+
+**MatchIt** pairs each treated unit with similar untreated ones and returns the matched sample, with weights for any regression that follows. The book's R code uses the older **[Matching](https://CRAN.R-project.org/package=Matching)** package instead, and **[WeightIt](https://ngreifer.github.io/WeightIt/)** does the same job for weighting methods.
+
+## First class on the Titanic
+
+The chapter asks whether a first-class ticket raised a person's chance of surviving the sinking of the Titanic in April 1912. Sex and age stand in the way of a simple answer, because the lifeboats were filled with women and children first.
+
+### Exercise 1
+
+Add a new chunk that prints `titanic`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: first-class-on-the-titanic-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk that prints titanic. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-1-answer
+#| echo: true
+titanic
+```
+
+###
+
+Each of the 2,201 rows is one person aboard, passenger or crew, and every column holds a number code. In `class`, 1 to 3 are the ticket classes and 4 is the crew, while `age` is 1 for adults, `sex` is 1 for males, and `survived` is 1 for survivors.
+
+### Exercise 2
+
+In the R Terminal, run `?causaldata::titanic`. Copy and paste the Description and the Format sections.
+
+```{r}
+#| label: first-class-on-the-titanic-2
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?causaldata::titanic. Copy and paste the Description and the Format sections.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     'titanic' comes from the sinking of the Titanic, and can be used
+     to look at survival by different demographic characteristics.
+
+Format:
+
+     A data frame with 4820 rows and 7 variables
+
+     class class (ticket)
+
+     age Age (Child vs. Adult)
+
+     sex Gender
+
+     survived Survived
+```
+
+###
+
+The Format section promises 4,820 rows and 7 variables, but the data hold 2,201 rows and 4 columns, and the page never says which number stands for which value. The codes in the last drop come from the counts the chapter reports, such as 175 adult men in first class.
+
+### Exercise 3
+
+Replace the code in that chunk so that it counts the people in each `class`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: first-class-on-the-titanic-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it counts the people in each class. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-3-answer
+#| echo: true
+titanic |>
+  count(class)
+```
+
+###
+
+The crew, 885 of the 2,201 people aboard, are the largest group. Like the chapter, we compare the 325 people in first class with everyone else, crew included, so the untreated group holds 1,876 people.
+
+### Exercise 4
+
+Start a new chunk that makes `ship`, adding `d`, which is 1 for first class and 0 for everyone else, and `stratum`, which names each person's group as `"Men"`, `"Women"`, `"Boys"`, or `"Girls"`. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: first-class-on-the-titanic-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that makes ship, adding d, which is 1 for first class and 0 for everyone else, and stratum, which names each person's group as \"Men\", \"Women\", \"Boys\", or \"Girls\". Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-4-answer
+#| echo: true
+ship <- titanic |>
+  mutate(
+    d = if_else(class == 1, 1, 0),
+    stratum = case_when(
+      age == 1 & sex == 1 ~ "Men",
+      age == 1 & sex == 0 ~ "Women",
+      age == 0 & sex == 1 ~ "Boys",
+      age == 0 & sex == 0 ~ "Girls"
+    )
+  )
+
+ship
+```
+
+The rest of this section uses `ship`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+The treatment, $D_i$, is a first-class ticket, and the outcome, $Y_i$, is survival. Crossing two yes-or-no confounders gives four *strata*, the groups within which we will compare like with like.
+
+### Exercise 5
+
+Start a new chunk, below the one that makes `ship`, that shows the share of people who survived, and the number of people, in first class and in the rest of the ship. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: first-class-on-the-titanic-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes ship, that shows the share of people who survived, and the number of people, in first class and in the rest of the ship. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-5-answer
+#| echo: true
+ship |>
+  summarize(survived = mean(survived), n = n(), .by = d)
+```
+
+###
+
+Of the people in first class, 62.5% survived, against 27.1% of everyone else, a simple difference in mean outcomes (SDO) of 35.4 percentage points. As the Potential Outcomes and Randomization tutorial showed, the SDO equals the ATE only when nothing else differs between the two groups.
+
+### Exercise 6
+
+Replace the code in that chunk so that it shows the share of females and the share of adults in first class and in the rest of the ship. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: first-class-on-the-titanic-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the share of females and the share of adults in first class and in the rest of the ship. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-6-answer
+#| echo: true
+ship |>
+  summarize(female = mean(sex == 0), adult = mean(age == 1), .by = d)
+```
+
+###
+
+First class was 44.6% female, against 17.3% for the rest of the ship, while the shares of adults, 98.2% and 94.5%, are close. Since women went into the lifeboats first, those extra women would have lifted first class's survival rate even if the ticket itself did nothing.
+
+### Exercise 7
+
+Replace the code in that chunk so that it shows the survival rate and the number of people in each stratum, separately for first class and the rest of the ship. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: first-class-on-the-titanic-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the survival rate and the number of people in each stratum, separately for first class and the rest of the ship. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-7-answer
+#| echo: true
+ship |>
+  summarize(survived = mean(survived), n = n(), .by = c(stratum, d)) |>
+  arrange(stratum, d)
+```
+
+###
+
+First class did better in every stratum: 32.6% of its men survived against 18.8% of the other men, and 97.2% of its women against 62.6%. All 6 children in first class survived, but only 1 of them was a girl.
+
+### Exercise 8
+
+Replace the code in that chunk so that it shows, for each stratum, the difference in survival rates between first class and the rest of the ship, the number of people, and the numbers in first class and in the rest. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: first-class-on-the-titanic-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows, for each stratum, the difference in survival rates between first class and the rest of the ship, the number of people, and the numbers in first class and in the rest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-8-answer
+#| echo: true
+ship |>
+  summarize(
+    difference = mean(survived[d == 1]) - mean(survived[d == 0]),
+    n = n(),
+    n_first = sum(d == 1),
+    n_rest = sum(d == 0),
+    .by = stratum
+  )
+```
+
+###
+
+*Unconfoundedness*, $(Y^1, Y^0) \perp\!\!\!\perp D \mid X$, says that among people with the same covariates $X$, here sex and age, the treatment was as good as random, so each of these differences estimates the effect of first class for its stratum. Each difference also needs *common support*, $0 < \Pr(D = 1 \mid X) < 1$: people of that stratum both in first class and out of it, which the single first-class girl only just supplies.
+
+### Exercise 9
+
+Replace the code in that chunk so that it averages the four differences in three ways, weighting each stratum by its share of everyone aboard (the ATE), of first class (the ATT), and of the rest of the ship (the ATU). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: first-class-on-the-titanic-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it averages the four differences in three ways, weighting each stratum by its share of everyone aboard (the ATE), of first class (the ATT), and of the rest of the ship (the ATU). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-9-answer
+#| echo: true
+ship |>
+  summarize(
+    difference = mean(survived[d == 1]) - mean(survived[d == 0]),
+    n = n(),
+    n_first = sum(d == 1),
+    n_rest = sum(d == 0),
+    .by = stratum
+  ) |>
+  summarize(
+    ate = weighted.mean(difference, n),
+    att = weighted.mean(difference, n_first),
+    atu = weighted.mean(difference, n_rest)
+  )
+```
+
+###
+
+Comparing like with like shrinks the 35.4-point gap to an ATE of 19.6 points, while the ATT, 23.8, and the ATU, 18.9, use the same four differences with other weights. This is *subclassification*, which William Cochran used to separate the effect of smoking on death rates from the effect of age.
+
+### Exercise 10
+
+In your own words, what is common support?
+
+```{r}
+#| label: first-class-on-the-titanic-10
+#| echo: false
+learnr2::question(
+  "In your own words, what is common support?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Common support means that every combination of the confounders holds both treated and untreated people. Without both, there is no difference in outcomes to compute for that group, so it cannot enter the average.
+
+###
+
+Had the one first-class girl stayed home, the girls' stratum would have no difference to weight, and neither the ATE nor the ATU could be computed. The ATT would survive, because it needs comparisons only for the strata that first class actually contains.
+
+### Exercise 11
+
+Replace the code in that chunk so that it plots the survival rate in each stratum for first class and for the rest of the ship, with each point's size showing the number of people. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: first-class-on-the-titanic-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the survival rate in each stratum for first class and for the rest of the ship, with each point's size showing the number of people. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of the survival rate, from about 0.19 to 1, for four strata, Boys, Girls, Men, and Women, with color for d equal to 0 or 1 and point size for the number of people. In every stratum the point for d equal to 1 sits above the point for d equal to 0, and the largest point, men outside first class, sits lowest."
+ship |>
+  summarize(survived = mean(survived), n = n(), .by = c(stratum, d)) |>
+  ggplot(aes(x = stratum, y = survived, color = factor(d), size = n)) +
+  geom_point()
+```
+
+###
+
+The largest gaps belong to the smallest strata, while the 1,667 men, three in four of everyone aboard, show the smallest gap, which pulls the ATE down toward the men's 13.7 points. Each added yes-or-no confounder doubles the number of strata, so ten of them would make 1,024 cells, most of them empty, the *curse of dimensionality*.
+
+### Exercise 12
+
+Improve the plot. Label the two groups in words, order the strata as men, women, boys, and girls, and show survival as a percentage. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: first-class-on-the-titanic-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Label the two groups in words, order the strata as men, women, boys, and girls, and show survival as a percentage. Add a title, a subtitle with the main thing you learn, axis and legend labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: first-class-on-the-titanic-12-answer
+#| echo: true
+#| fig-alt: "Scatterplot of the share who survived the Titanic, from about 19% to 100%, for men, women, boys, and girls, with one color for first class and one for the rest of the ship, and point size for the number of people. First class survived more often in every group, and comparing within groups cuts the overall 35-point gap to 20 points."
+ship |>
+  summarize(survived = mean(survived), n = n(), .by = c(stratum, d)) |>
+  mutate(
+    group = if_else(d == 1, "First class", "Rest of the ship"),
+    stratum = fct_relevel(stratum, "Men", "Women", "Boys", "Girls")
+  ) |>
+  ggplot(aes(x = stratum, y = survived, color = group, size = n)) +
+  geom_point() +
+  scale_y_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  labs(
+    title = "Titanic Survival by Age, Sex, and Ticket Class",
+    subtitle = "First class survived more often in every group, and comparing within groups\ncuts the overall 35-point gap to 20 points",
+    x = NULL,
+    y = "Share who survived",
+    color = NULL,
+    size = "People",
+    caption = "Source: British Board of Trade inquiry into the loss of the Titanic, via the causaldata package"
+  )
+```
+
+###
+
+The chapter doubts that the ATE means much here, since the ship could never have seated all 2,201 people in first class. It also points out that every seat in a lifeboat taken by one person was lost to another, which breaks SUTVA.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: first-class-on-the-titanic-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the share of men, women, boys, and girls who survived the Titanic, for first class and for the rest of the ship, with bigger points for bigger groups. First class survived more often in every group, and comparing within groups gives an effect of about 20 points instead of 35.
+
+###
+
+The chapter warns against controlling for a *collider*, such as fame after the sinking, which both first class and survival made more likely. A variable that affects only survival, such as owning a thermal swimsuit, is safe to add and can make the estimate more precise.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Estimate the effect of first class by subclassification
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: first-class-on-the-titanic-14
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Estimate the effect of first class by subclassification In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+5c1e9a2 (HEAD -> main, origin/main) Estimate the effect of first class by subclassification
+8d42b07 Create analysis.qmd
+2f6a1c3 Initial commit
+```
+
+###
+
+Unconfoundedness goes by many names: selection on observables, conditional independence, ignorable treatment assignment, and, in econometrics, exogeneity. Each says that once the right covariates are held fixed, who got treated has nothing to do with the potential outcomes.
+
+## Job training and propensity scores
+
+In the 1970s, the National Supported Work Demonstration (NSW) offered men with poor job prospects up to 18 months of subsidized work, and chose who got it at random. Because the experiment gives a known answer, LaLonde (1986) could test whether the non-experimental methods of his day found it.
+
+### Exercise 1
+
+Add a new chunk that prints `nsw_mixtape`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-1
+#| echo: false
+learnr2::question(
+  "Add a new chunk that prints nsw_mixtape. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-1-answer
+#| echo: true
+nsw_mixtape
+```
+
+###
+
+These are the 445 men of the subsample that Dehejia and Wahba (1999) drew from LaLonde's data, the trainees with `treat` equal to 1 and the randomized controls with 0. The earnings in 1974 and 1975, `re74` and `re75`, come from before the program, and those in 1978, `re78`, are the outcome.
+
+### Exercise 2
+
+In the R Terminal, run `?causaldata::nsw_mixtape`. Copy and paste the Description and the Source sections.
+
+```{r}
+#| label: job-training-and-propensity-scores-2
+#| echo: false
+learnr2::question(
+  "In the R Terminal, run ?causaldata::nsw_mixtape. Copy and paste the Description and the Source sections.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+Description:
+
+     Data from the National Supported Work Demonstration (NSW)
+     job-training program experiment, where those treated were
+     guaranteed a job for 9-18 months.
+
+Source:
+
+     Lalonde, Robert. 1986. "Evaluating the Econometric Evaluations of
+     Training Programs with Experimental Data." American Economic
+     Review 76 (4): 604–20.
+
+     Dehejia, Rajeev H., and Sadek Wahba. 1999. "Causal Effects in
+     Nonexperimental Studies: Reevaluating the Evaluation of Training
+     Programs." Journal of the American Statistical Association 94
+     (448): 1053–62.".
+```
+
+###
+
+The Format section calls `data_id` an "Individual ID," but every row holds the same value, "Dehejia-Wahba Sample," which names the sample, not the man. Dehejia and Wahba kept only the men whose 1974 earnings were known, 185 of LaLonde's 297 trainees.
+
+### Exercise 3
+
+Replace the code in that chunk so that it regresses 1978 earnings on `treat`, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses 1978 earnings on treat, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-3-answer
+#| echo: true
+feols(re78 ~ treat, data = nsw_mixtape, vcov = "hetero")
+```
+
+###
+
+Training raised 1978 earnings by \$1,794.34 (standard error 670.824), and because assignment was random, this estimates the ATE, which here equals the ATT. That ATT is the benchmark: a method that swaps the experimental controls for survey respondents should land near it.
+
+### Exercise 4
+
+Start a new chunk that makes `nsw_cps`, keeping only the trainees from `nsw_mixtape` and adding every row of `cps_mixtape` as their comparison group. Print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that makes nsw_cps, keeping only the trainees from nsw_mixtape and adding every row of cps_mixtape as their comparison group. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-4-answer
+#| echo: true
+nsw_cps <- nsw_mixtape |>
+  filter(treat == 1) |>
+  bind_rows(cps_mixtape)
+
+nsw_cps
+```
+
+The rest of this section uses `nsw_cps`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+`cps_mixtape` holds 15,992 men from the Current Population Survey, a national survey, none of whom were in the program. Putting them in place of the randomized controls is the swap LaLonde made, and it leaves 16,177 men.
+
+### Exercise 5
+
+Start a new chunk, below the one that makes `nsw_cps`, that shows the average of each background variable and of 1978 earnings, and the number of men, for the trainees and for the comparison group. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes nsw_cps, that shows the average of each background variable and of 1978 earnings, and the number of men, for the trainees and for the comparison group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-5-answer
+#| echo: true
+nsw_cps |>
+  summarize(
+    across(c(age, educ, black, hisp, marr, nodegree, re74, re75, re78), mean),
+    n = n(),
+    .by = treat
+  )
+```
+
+###
+
+The trainees were younger (25.8 against 33.2 years), mostly Black (84.3% against 7.35%), seldom married, and earned \$2,096 in 1974 against \$14,017 for the survey men. Every one of these differences predicts earnings, so the raw gap in 1978 earnings mixes the effect of training with *selection on observables*.
+
+### Exercise 6
+
+Replace the code in that chunk so that it shows, for each group, the largest 1978 earnings and the number of men who earned exactly that amount. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows, for each group, the largest 1978 earnings and the number of men who earned exactly that amount. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-6-answer
+#| echo: true
+nsw_cps |>
+  summarize(
+    largest = max(re78),
+    at_largest = sum(re78 == max(re78)),
+    .by = treat
+  )
+```
+
+###
+
+In the survey, 4,145 of the 15,992 men, about a quarter, earned exactly the largest amount, about \$25,565, while the largest trainee earnings appear only once. The survey earnings are *top-coded*, recorded at a cap whenever the true value was higher, so the survey men's real average is higher still.
+
+### Exercise 7
+
+Replace the code in that chunk so that it regresses 1978 earnings on `treat` among the men in `nsw_cps`, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it regresses 1978 earnings on treat among the men in nsw_cps, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-7-answer
+#| echo: true
+feols(re78 ~ treat, data = nsw_cps, vcov = "hetero")
+```
+
+###
+
+Against the survey men, training seems to cut 1978 earnings by \$8,497.52, the wrong sign and far from the experiment's \$1,794.34. LaLonde found estimates this bad with the full NSW sample, and concluded that the non-experimental evaluations of training programs could carry large, unknown biases.
+
+### Exercise 8
+
+Start a new chunk that makes `scored`: fit a logit of `treat` on age, age squared and cubed, schooling and its square, `marr`, `nodegree`, `black`, `hisp`, `re74`, `re75`, indicators for zero earnings in 1974 and in 1975, and schooling times `re74`. Add each man's fitted probability as `pscore`. Print `treat`, `re75`, and `pscore`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-8
+#| echo: false
+learnr2::question(
+  "Start a new chunk that makes scored: fit a logit of treat on age, age squared and cubed, schooling and its square, marr, nodegree, black, hisp, re74, re75, indicators for zero earnings in 1974 and in 1975, and schooling times re74. Add each man's fitted probability as pscore. Print treat, re75, and pscore. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-8-answer
+#| echo: true
+scored <- nsw_cps |>
+  mutate(
+    pscore = fitted(glm(
+      treat ~ age + I(age^2) + I(age^3) + educ + I(educ^2) + marr + nodegree +
+        black + hisp + re74 + re75 + I(re74 == 0) + I(re75 == 0) + educ:re74,
+      family = binomial,
+      data = nsw_cps
+    ))
+  )
+
+scored |>
+  select(treat, re75, pscore)
+```
+
+The rest of this section uses `scored`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+The *propensity score*, $p(X) = \Pr(D = 1 \mid X)$, is a man's probability of being a trainee given his background, and Rosenbaum and Rubin (1983) showed that adjusting for it alone removes the bias from every covariate that went into it. We estimate it with a logit, as the chapter does, because a linear probability model can predict values below 0 or above 1.
+
+### Exercise 9
+
+Start a new chunk, below the one that makes `scored`, that shows, for each group, the smallest, median, and largest propensity score, and the number of men with a score below 0.001. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-9
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes scored, that shows, for each group, the smallest, median, and largest propensity score, and the number of men with a score below 0.001. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-9-answer
+#| echo: true
+scored |>
+  summarize(
+    smallest = min(pscore),
+    median = median(pscore),
+    largest = max(pscore),
+    below_0.001 = sum(pscore < 0.001),
+    .by = treat
+  )
+```
+
+###
+
+Three in four survey men, 12,050 of 15,992, have a propensity score below 0.001, so they look nothing like any trainee. The trainees' median score is 0.400 against 0.000119 for the survey men, so common support rests on the small share of survey men who resemble the trainees.
+
+### Exercise 10
+
+Replace the code in that chunk so that it gives each trainee a weight of 1 and each survey man a weight of his propensity score divided by one minus it, then regresses 1978 earnings on `treat` with those weights and robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it gives each trainee a weight of 1 and each survey man a weight of his propensity score divided by one minus it, then regresses 1978 earnings on treat with those weights and robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-10-answer
+#| echo: true
+scored |>
+  mutate(ipw = if_else(treat == 1, 1, pscore / (1 - pscore))) |>
+  feols(re78 ~ treat, data = _, weights = ~ipw, vcov = "hetero")
+```
+
+###
+
+*Inverse probability weighting* for the ATT counts each survey man by the odds that a man like him was a trainee, so the few who resemble the trainees carry nearly all the weight. It gives \$1,782.21, about \$12 below the experiment's \$1,794.34.
+
+### Exercise 11
+
+Replace the code in that chunk so that it first drops every man whose propensity score is below 0.1 or above 0.9, then runs the same weighted regression. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-11
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it first drops every man whose propensity score is below 0.1 or above 0.9, then runs the same weighted regression. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-11-answer
+#| echo: true
+scored |>
+  filter(pscore >= 0.1, pscore <= 0.9) |>
+  mutate(ipw = if_else(treat == 1, 1, pscore / (1 - pscore))) |>
+  feols(re78 ~ treat, data = _, weights = ~ipw, vcov = "hetero")
+```
+
+###
+
+*Trimming* at 0.1 and 0.9, the rule of Crump and coauthors (2009), keeps only 361 of the 16,177 men, and the estimate rises to \$2,741.13. Some trainees fall outside that range too, and dropping them changes whose effect we estimate, so the experiment's \$1,794.34 is no longer the right answer to compare with.
+
+### Exercise 12
+
+Replace the code in that chunk so that it matches each trainee to the survey man with the nearest propensity score from the same logit, reusing survey men as needed, and regresses 1978 earnings on `treat` in the matched sample, with the matching weights and robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: job-training-and-propensity-scores-12
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it matches each trainee to the survey man with the nearest propensity score from the same logit, reusing survey men as needed, and regresses 1978 earnings on treat in the matched sample, with the matching weights and robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-12-answer
+#| echo: true
+matchit(
+  treat ~ age + I(age^2) + I(age^3) + educ + I(educ^2) + marr + nodegree +
+    black + hisp + re74 + re75 + I(re74 == 0) + I(re75 == 0) + educ:re74,
+  data = nsw_cps,
+  replace = TRUE
+) |>
+  match_data() |>
+  feols(re78 ~ treat, data = _, weights = ~weights, vcov = "hetero")
+```
+
+###
+
+The matched sample holds 293 men, the 185 trainees and 108 survey men, some of them matched to several trainees, and its estimate is \$768.713. King and Nielsen (2019) argue that matching on the propensity score can make estimates worse, a critique that does not apply to weighting.
+
+### Exercise 13
+
+Replace the code in that chunk with a plot of the five estimates you have made, from the experiment to matching, each with a 95% confidence interval, and a vertical line at the experiment's estimate. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: job-training-and-propensity-scores-13
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk with a plot of the five estimates you have made, from the experiment to matching, each with a 95% confidence interval, and a vertical line at the experiment's estimate. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-13-answer
+#| echo: true
+#| fig-alt: "Plot of five estimates with horizontal 95% confidence intervals, one per method, and a vertical line at 1,794. The raw comparison sits far to the left near -8,500, while the experiment, weighting, trimmed weighting, and matching lie between about 770 and 2,740, with intervals that cross the line."
+tibble(
+  method = c("Experiment", "Raw comparison", "Weighting", "Trimmed weighting", "Matching"),
+  estimate = c(1794.34, -8497.52, 1782.21, 2741.13, 768.713),
+  se = c(670.824, 581.916, 771.115, 915.367, 947.558)
+) |>
+  ggplot(aes(x = estimate, y = method)) +
+  geom_pointrange(aes(xmin = estimate - 1.96 * se, xmax = estimate + 1.96 * se)) +
+  geom_vline(xintercept = 1794.34)
+```
+
+###
+
+Only the raw comparison's interval misses the experiment's estimate, and by a wide margin. The other three non-experimental estimates run from \$769 to \$2,741, and every one of their intervals covers \$1,794.
+
+### Exercise 14
+
+Improve the plot. Order the methods from the experiment down, show the estimates in dollars, and label the vertical line. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: job-training-and-propensity-scores-14
+#| echo: false
+learnr2::question(
+  "Improve the plot. Order the methods from the experiment down, show the estimates in dollars, and label the vertical line. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: job-training-and-propensity-scores-14-answer
+#| echo: true
+#| fig-alt: "Plot of the estimated effect of NSW job training on 1978 earnings, in dollars, with a 95% confidence interval for each of five methods and a labeled dashed line at the experiment's 1,794 dollars. The raw comparison with survey men gives about minus 8,500 dollars, while weighting and matching on the propensity score give between about 770 and 2,740 dollars, near the experiment."
+tibble(
+  method = c("Experiment", "Raw comparison", "Weighting", "Trimmed weighting", "Matching"),
+  estimate = c(1794.34, -8497.52, 1782.21, 2741.13, 768.713),
+  se = c(670.824, 581.916, 771.115, 915.367, 947.558)
+) |>
+  mutate(method = fct_rev(fct_inorder(method))) |>
+  ggplot(aes(x = estimate, y = method)) +
+  geom_pointrange(aes(xmin = estimate - 1.96 * se, xmax = estimate + 1.96 * se)) +
+  geom_vline(xintercept = 1794.34, linetype = "dashed") +
+  annotate("text", x = 1900, y = 5.4, label = "Experiment", hjust = 0) +
+  scale_x_continuous(labels = scales::label_dollar()) +
+  theme_minimal() +
+  labs(
+    title = "Effect of NSW Job Training on 1978 Earnings, by Method",
+    subtitle = "Survey men make training look harmful, but weighting or matching on the\npropensity score brings the estimate back near the experiment's $1,794",
+    x = "Estimated effect on 1978 earnings, with 95% confidence interval",
+    y = NULL,
+    caption = "Source: Dehejia and Wahba (1999) subsample of LaLonde (1986), via the causaldata package"
+  )
+```
+
+###
+
+The chapter's last check is a placebo test: rerun the methods with 1975 earnings, which training cannot have changed, as the outcome, and look for zero. Every non-experimental method it tries finds negative differences there, a warning that unconfoundedness may not hold in these data even when the 1978 estimates look right.
+
+### Exercise 15
+
+Describe what this graphic shows.
+
+```{r}
+#| label: job-training-and-propensity-scores-15
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows five estimates of how much the NSW training program raised 1978 earnings, each with its confidence interval, against the experiment's \$1,794. Comparing trainees with all the survey men gives about minus \$8,500, while weighting and matching on the propensity score give estimates between about \$770 and \$2,740.
+
+###
+
+Estimating the propensity score and weighting by it makes no use of the outcome, so a researcher can check overlap and balance before ever looking at earnings. The chapter recommends that order: choose the target parameter and the covariates first, then check common support, and only then estimate.
+
+## Summary
+
+This tutorial covered [Chapter 5: Unconfoundedness](https://mixtape.scunning.com/05-Causal_Cross_Sectional_Designs.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You have learned how to estimate a causal effect when treatment is as good as random only among people who share the same covariates, by subclassification, propensity scores, weighting, and matching, using the Titanic and a job-training experiment.
+
+For the experiment and the methods tested on it, read Rajeev Dehejia and Sadek Wahba's article, ["Causal Effects in Nonexperimental Studies: Reevaluating the Evaluation of Training Programs"](https://doi.org/10.1080/01621459.1999.10473858), in the *Journal of the American Statistical Association*. For what four decades of work on these data have taught, read Guido Imbens and Yiqing Xu, ["Comparing Experimental and Nonexperimental Methods: What Lessons Have We Learned Four Decades After LaLonde (1986)?"](https://arxiv.org/abs/2406.00827).
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/unconfoundedness/blob/main/analysis.qmd
+```
+
+###
+
+A regression that adds the covariates beside a single treatment dummy assumes the effect is the same for everyone. *Regression adjustment* drops that assumption by interacting the treatment with the centered covariates, at the price of trusting the regression's functional form in place of common support.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/unconfoundedness/
+```
+
+###
+
+Imbens (2004) defends unconfoundedness with the point that people can choose a treatment for reasons unrelated to the outcome a researcher studies. Someone may pick college for its effect on wages, which tells us little about whether the choice depended on its effect on marriage.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "unconfoundedness")
+```

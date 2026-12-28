@@ -1,0 +1,969 @@
+---
+title: "Regression Discontinuity"
+subtitle: "Running variables and cutoffs, the sharp design, density and covariate balance tests, local linear regression, bandwidths, and robust inference, with drunk-driving stops in Washington State."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 6
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(fixest)
+library(rdrobust)
+library(rddensity)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 6: Regression Discontinuity](https://mixtape.scunning.com/06-Regression_Discontinuity.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You will learn how a cutoff in a score that assigns treatment lets you estimate a causal effect, how to check that the cutoff was not manipulated, and how to estimate the jump at the cutoff, using drunk-driving stops in Washington State. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `regression-discontinuity`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Regression Discontinuity"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named regression-discontinuity. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Regression Discontinuity\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+In a regression discontinuity design (RDD), treatment switches on when a score crosses a known cutoff, such as the merit awards that Thistlethwaite and Campbell (1960) studied, given to students above a test-score line. Economists paid it little attention until 1999, when Angrist and Lavy used a class-size rule in Israeli schools and Black used school-district borders.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, **[fixest](https://lrberge.github.io/fixest/)**, **[rdrobust](https://github.com/rdpackages/rdrobust)**, and **[rddensity](https://github.com/rdpackages/rddensity)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, fixest, rdrobust, and rddensity, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(fixest)
+library(rdrobust)
+library(rddensity)
+```
+
+###
+
+**rdrobust** estimates the jump at a cutoff, choosing the bandwidth from the data, and **rddensity** tests whether units bunch at the cutoff. Both come from Matias Cattaneo and his coauthors, whose **[binsreg](https://github.com/nppackages/binsreg)** draws the binned scatter plots that RD papers use.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `regression-discontinuity` repo. In the bash Terminal, run `ls`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the regression-discontinuity repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis.html  analysis.qmd  analysis_files  data
+```
+
+###
+
+RD studies need many observations close to the cutoff, so they often draw on administrative records, such as birth certificates, school files, or police stops. Our data come from the records behind Hansen (2015), a study of drunk driving.
+
+## Checking the design
+
+In Washington State, a driver whose breath test shows a blood alcohol content (BAC) of 0.08 or more is charged with driving under the influence (DUI). Hansen (2015) compares drivers who blew just over that line with drivers who blew just under it, to learn whether harsher punishment deters drunk driving.
+
+### Exercise 1
+
+Download the file at the URL below into your `data` directory.
+
+```default
+https://github.com/learnr2-tutorials/cunningham.mixtape/raw/refs/heads/main/inst/tutorials/regression-discontinuity/data/hansen_dwi.csv.gz
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: checking-the-design-1
+#| echo: false
+learnr2::question(
+  "Download the file at the URL below into your data directory. https://github.com/learnr2-tutorials/cunningham.mixtape/raw/refs/heads/main/inst/tutorials/regression-discontinuity/data/hansen_dwi.csv.gz In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+hansen_dwi.csv.gz
+```
+
+###
+
+The file holds the subset of Hansen's data that the chapter uses, 214,558 stops from 1999 to 2007 out of the 512,694 in his study. It is a CSV compressed with gzip, which **readr** opens directly, and it keeps only the columns this tutorial needs.
+
+### Exercise 2
+
+Add a new chunk that reads `data/hansen_dwi.csv.gz` into `dwi` and prints it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-design-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk that reads data/hansen_dwi.csv.gz into dwi and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-design-2-answer
+#| echo: true
+dwi <- read_csv("data/hansen_dwi.csv.gz", show_col_types = FALSE)
+
+dwi
+```
+
+###
+
+Each row is one stop: the BAC from the first breath test, `bac1`, the driver's sex, race, and age, whether there was an accident, and `recidivism`, whether the same driver was stopped again later with a BAC of 0.08 or more. BAC is the *running variable*, the score whose value decides who is treated.
+
+### Exercise 3
+
+In the same chunk, add `dui`, which is 1 when `bac1` is 0.08 or more and 0 otherwise, and `bac`, which is `bac1` minus 0.08. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-design-3
+#| echo: false
+learnr2::question(
+  "In the same chunk, add dui, which is 1 when bac1 is 0.08 or more and 0 otherwise, and bac, which is bac1 minus 0.08. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-design-3-answer
+#| echo: true
+dwi <- read_csv("data/hansen_dwi.csv.gz", show_col_types = FALSE) |>
+  mutate(
+    dui = if_else(bac1 >= 0.08, 1, 0),
+    bac = bac1 - 0.08
+  )
+
+dwi
+```
+
+The rest of this tutorial uses `dwi`. If your numbers differ from ours, replace your code with ours.
+
+###
+
+Every driver at 0.08 or above is charged and nobody below is, so this is a *sharp* design: $D_i = 1$ exactly when $X_i \geq c_0$. Centering the running variable, $\widetilde{X}_i = X_i - c_0$, puts the cutoff at zero, so a regression's coefficient on `dui` will measure the jump there.
+
+### Exercise 4
+
+Start a new chunk, below the one that makes `dwi`, that shows the number of distinct values of `bac1`, its smallest and largest values, and the number of drivers whose BAC is exactly 0. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-design-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes dwi, that shows the number of distinct values of bac1, its smallest and largest values, and the number of drivers whose BAC is exactly 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-design-4-answer
+#| echo: true
+dwi |>
+  summarize(
+    values = n_distinct(bac1),
+    smallest = min(bac1),
+    largest = max(bac1),
+    zero = sum(bac1 == 0)
+  )
+```
+
+###
+
+BAC takes only 399 values, from 0 to 0.449, because the breathalyzers recorded it to the nearest 0.001, so many drivers share each value. Such a running variable is *multi-valued*, not continuous, and its 1,419 readings of exactly zero form a pile far from the cutoff.
+
+### Exercise 5
+
+Replace the code in that chunk so that it counts the drivers at each BAC from 0.075 to 0.085. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-design-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it counts the drivers at each BAC from 0.075 to 0.085. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-design-5-answer
+#| echo: true
+dwi |>
+  filter(bac1 >= 0.075, bac1 <= 0.085) |>
+  count(bac1)
+```
+
+###
+
+The counts climb steadily through the cutoff: 973 drivers at 0.079, 909 at 0.080, and 979 at 0.081. If drivers or officers could nudge a reading under 0.08, we would see a pile just below the line and a gap just above it.
+
+### Exercise 6
+
+Replace the code in that chunk so that it plots a histogram of `bac1` with one bar for each 0.001, and a vertical line at 0.08. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: checking-the-design-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots a histogram of bac1 with one bar for each 0.001, and a vertical line at 0.08. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-design-6-answer
+#| echo: true
+#| fig-alt: "Histogram of bac1, from 0 to about 0.45, with one bar per 0.001 and a vertical line at 0.08. A thin spike sits at zero, the counts rise smoothly through 0.08 to a peak between about 0.12 and 0.15, and then fall off slowly."
+dwi |>
+  ggplot(aes(x = bac1)) +
+  geom_histogram(binwidth = 0.001) +
+  geom_vline(xintercept = 0.08)
+```
+
+###
+
+Most drivers blew well over the limit, and nothing about the bars changes at 0.08. The chapter lists what can break a cutoff: people know the rule in advance, want to get to the other side, and have time to do it, or something else changes at the same line.
+
+### Exercise 7
+
+Replace the code in that chunk so that it tests whether the density of `bac1` jumps at 0.08, and shows the test's summary. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-design-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it tests whether the density of bac1 jumps at 0.08, and shows the test's summary. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-design-7-answer
+#| echo: true
+rddensity(dwi$bac1, c = 0.08) |>
+  summary()
+```
+
+###
+
+The *McCrary density test* asks whether the density of the running variable jumps at the cutoff, and this refinement by Cattaneo, Jansson, and Ma fits the density on each side and finds a p-value of 0.7855, no sign of sorting. The binomial tests below it compare windows holding one BAC value below the cutoff with two above it, so their tiny p-values say nothing about manipulation.
+
+### Exercise 8
+
+In your own words, what is the McCrary density test?
+
+```{r}
+#| label: checking-the-design-8
+#| echo: false
+learnr2::question(
+  "In your own words, what is the McCrary density test?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The McCrary density test checks whether the number of units changes suddenly at the cutoff. A pile of units just on the favorable side of the line would suggest that people sorted themselves across it, which would undermine the design.
+
+###
+
+Smooth counts do not settle everything. In birth-weight data, Barreca and coauthors found heaps at round numbers such as 1,500 grams that held unusually sick babies, and dropping the babies near the cutoff, a *donut hole* design, cut the estimated effect of extra medical care by about half.
+
+### Exercise 9
+
+Replace the code in that chunk so that, among drivers with BAC from 0.03 to 0.13, it regresses each of `white`, `male`, `aged`, and `acc` on `dui`, `bac`, and their interaction, with robust standard errors, and shows the four models side by side. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-design-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that, among drivers with BAC from 0.03 to 0.13, it regresses each of white, male, aged, and acc on dui, bac, and their interaction, with robust standard errors, and shows the four models side by side. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-design-9-answer
+#| echo: true
+dwi |>
+  filter(bac1 >= 0.03, bac1 <= 0.13) |>
+  feols(c(white, male, aged, acc) ~ dui * bac, data = _, vcov = "hetero") |>
+  etable()
+```
+
+###
+
+The coefficients on `dui` are 0.0043 for white, 0.0042 for male, -0.1502 years for age, and -0.0032 for accidents, each smaller than its standard error, so none of these characteristics jumps at the cutoff. This *covariate balance* test is a placebo test: traits fixed before the stop should not change at the line, and here the 90,074 drivers on either side look alike.
+
+### Exercise 10
+
+Replace the code in that chunk so that it plots, for each of the four characteristics, its average at each BAC from 0.03 to 0.13, with a straight line fitted on each side of the cutoff and one panel per characteristic. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: checking-the-design-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots, for each of the four characteristics, its average at each BAC from 0.03 to 0.13, with a straight line fitted on each side of the cutoff and one panel per characteristic. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-design-10-answer
+#| echo: true
+#| fig-alt: "Four scatterplots, for acc, aged, male, and white, of the average at each bac1 from 0.03 to 0.13, with a fitted straight line on each side of 0.08. Average age and the accident share fall as BAC rises toward 0.08 and level off above it, while the male and white shares are flat, and in every panel the two lines meet at the cutoff."
+dwi |>
+  filter(bac1 >= 0.03, bac1 <= 0.13) |>
+  pivot_longer(c(white, male, aged, acc), names_to = "characteristic") |>
+  summarize(average = mean(value), .by = c(characteristic, bac1, dui)) |>
+  ggplot(aes(x = bac1, y = average, group = dui)) +
+  geom_point() +
+  geom_smooth(method = "lm", formula = y ~ x) +
+  facet_wrap(~ characteristic, scales = "free_y")
+```
+
+###
+
+Age and the accident share trend with BAC below the cutoff, which is why each side gets its own line, yet in every panel the two lines meet at 0.08. The averages at BAC values far from the cutoff rest on fewer drivers, so they scatter more.
+
+### Exercise 11
+
+Improve the plot. Give the panels readable names, show the shares as percentages, and mark the cutoff with a dashed line. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: checking-the-design-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Give the panels readable names, show the shares as percentages, and mark the cutoff with a dashed line. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-design-11-answer
+#| echo: true
+#| fig-alt: "Four scatterplots of driver characteristics against blood alcohol content from 0.03 to 0.13, for share in an accident, age in years, share male, and share white, each with a fitted line on either side of a dashed line at 0.08. Driver characteristics change smoothly through the cutoff, so drivers just above and just below it are alike."
+dwi |>
+  filter(bac1 >= 0.03, bac1 <= 0.13) |>
+  transmute(
+    bac1,
+    dui,
+    "Age (years)" = aged,
+    "In an accident (%)" = acc * 100,
+    "Male (%)" = male * 100,
+    "White (%)" = white * 100
+  ) |>
+  pivot_longer(-c(bac1, dui), names_to = "characteristic") |>
+  summarize(average = mean(value), .by = c(characteristic, bac1, dui)) |>
+  ggplot(aes(x = bac1, y = average, group = dui)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", formula = y ~ x) +
+  geom_vline(xintercept = 0.08, linetype = "dashed") +
+  facet_wrap(~ characteristic, scales = "free_y") +
+  theme_minimal() +
+  labs(
+    title = "Driver Characteristics by Blood Alcohol Content",
+    subtitle = "No characteristic jumps at the 0.08 DUI cutoff, so drivers just above and\njust below it are comparable",
+    x = "Blood alcohol content",
+    y = "Average",
+    caption = "Source: Hansen (2015), Washington State DUI stops, 1999 to 2007"
+  )
+```
+
+###
+
+Lee, Moretti, and Butler (2004), the chapter's other example of this check, found that district income, schooling, and racial makeup do not jump where the Democratic share of the vote crosses 50%. A jump in any trait fixed before treatment would suggest that the potential outcomes jump too.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: checking-the-design-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the average age of drivers and the shares who were male, white, or in an accident at each blood alcohol content from 0.03 to 0.13, with a line fitted on each side of the 0.08 cutoff. None of these characteristics jumps at the cutoff, so the drivers just above and just below it are alike.
+
+###
+
+The design rests on *continuity*: the expected potential outcomes, $E[Y^0 \mid X]$ and $E[Y^1 \mid X]$, must change smoothly through the cutoff. Hahn, Todd, and van der Klaauw (2001) showed that, under that assumption, the jump in the observed outcome at the cutoff identifies the average treatment effect there.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Check the DUI cutoff for sorting and balance
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: checking-the-design-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Check the DUI cutoff for sorting and balance In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+3e7d0b1 (HEAD -> main, origin/main) Check the DUI cutoff for sorting and balance
+a94c5f2 Create analysis.qmd
+6b2e8d4 Initial commit
+```
+
+###
+
+A sharp RDD has no common support: no driver at a single BAC is both charged and not charged. The estimate therefore extrapolates each side's trend to the cutoff, which is why the shape of the fitted lines matters so much.
+
+## Estimating the jump in recidivism
+
+The outcome is `recidivism`, whether a driver was caught driving drunk again. If harsher punishment deters, drivers who blew just over 0.08 and were charged should reoffend less often than drivers who blew just under it and were not.
+
+### Exercise 1
+
+Start a new chunk, below the one that makes `dwi`, that shows the share of drivers who reoffended, and the number of drivers, below and above the cutoff, among drivers with BAC from 0.03 to 0.13. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk, below the one that makes dwi, that shows the share of drivers who reoffended, and the number of drivers, below and above the cutoff, among drivers with BAC from 0.03 to 0.13. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-1-answer
+#| echo: true
+dwi |>
+  filter(bac1 >= 0.03, bac1 <= 0.13) |>
+  summarize(reoffended = mean(recidivism), n = n(), .by = dui)
+```
+
+###
+
+Of the 18,090 drivers below the cutoff, 11.7% reoffended, against 10.4% of the 71,984 above it. That comparison includes drivers far from the line, so it mixes the effect of a DUI with any trend in recidivism across BAC.
+
+### Exercise 2
+
+Replace the code in that chunk so that it shows the same two shares for drivers with BAC from 0.075 up to, but not including, 0.085. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-2
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it shows the same two shares for drivers with BAC from 0.075 up to, but not including, 0.085. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-2-answer
+#| echo: true
+dwi |>
+  filter(bac1 >= 0.075, bac1 < 0.085) |>
+  summarize(reoffended = mean(recidivism), n = n(), .by = dui)
+```
+
+###
+
+Within 0.005 of the cutoff, 11.6% of the 4,393 drivers just below it reoffended, against 10.0% of the 5,121 just above it. A difference in means inside a narrow window is a local-constant estimate, and it is biased at the cutoff whenever recidivism trends with BAC inside the window.
+
+### Exercise 3
+
+Replace the code in that chunk so that, among drivers with BAC from 0.03 to 0.13, it regresses `recidivism` on `dui`, `bac`, and their interaction, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-3
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that, among drivers with BAC from 0.03 to 0.13, it regresses recidivism on dui, bac, and their interaction, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-3-answer
+#| echo: true
+dwi |>
+  filter(bac1 >= 0.03, bac1 <= 0.13) |>
+  feols(recidivism ~ dui * bac, data = _, vcov = "hetero")
+```
+
+###
+
+The intercept, 0.117904, is the fitted recidivism rate just below the cutoff, and the coefficient on `dui`, -0.023378, is the jump there, so a DUI lowers reoffending from about 11.8% to about 9.5%. The interaction lets the slope differ on each side, $Y_i = \alpha + \delta D_i + \beta_1 \widetilde{X}_i + \beta_2 D_i \widetilde{X}_i + \varepsilon_i$, with $\delta$ the effect at the cutoff.
+
+### Exercise 4
+
+Replace the code in that chunk so that it fits the same model and a second one that adds the square of `bac` and its interaction with `dui`, and shows the two side by side. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits the same model and a second one that adds the square of bac and its interaction with dui, and shows the two side by side. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-4-answer
+#| echo: true
+dwi |>
+  filter(bac1 >= 0.03, bac1 <= 0.13) |>
+  feols(
+    recidivism ~ dui * bac + csw0(I(bac^2) + dui:I(bac^2)),
+    data = _,
+    vcov = "hetero"
+  ) |>
+  etable()
+```
+
+###
+
+Adding the squared terms halves the estimate to -0.0121 and raises its standard error to 0.0066, so the jump is no longer clearly different from zero. Gelman and Imbens (2019) advise against higher-order polynomials in this design, because points far from the cutoff pull the fitted curves around and the estimate swings with the degree chosen.
+
+### Exercise 5
+
+Replace the code in that chunk so that it fits only the straight-line model again, this time among drivers with BAC from 0.055 to 0.105. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-5
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it fits only the straight-line model again, this time among drivers with BAC from 0.055 to 0.105. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-5-answer
+#| echo: true
+dwi |>
+  filter(bac1 >= 0.055, bac1 <= 0.105) |>
+  feols(recidivism ~ dui * bac, data = _, vcov = "hetero")
+```
+
+###
+
+Halving the *bandwidth*, the distance from the cutoff we use, leaves 47,205 drivers and moves the estimate to -0.018426, with a larger standard error, 0.005962. A narrower window cuts the bias from a curved trend but raises the variance, and every bandwidth is a choice between the two.
+
+### Exercise 6
+
+Replace the code in that chunk so that it estimates the jump in `recidivism` at 0.08 using all of `dwi`, with a local linear fit, a data-driven bandwidth chosen separately on each side of the cutoff, and robust inference. Show the summary. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-6
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it estimates the jump in recidivism at 0.08 using all of dwi, with a local linear fit, a data-driven bandwidth chosen separately on each side of the cutoff, and robust inference. Show the summary. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-6-answer
+#| echo: true
+rdrobust(dwi$recidivism, dwi$bac1, c = 0.08, bwselect = "msetwo") |>
+  summary()
+```
+
+###
+
+This estimator weights drivers with a triangular kernel, so those nearest 0.08 count most, and picks the bandwidths that minimize mean squared error, here 0.029 below the cutoff and 0.060 above it. Its estimate of -0.019 is close to the straight-line fits, and the robust bias-corrected confidence interval of Calonico, Cattaneo, and Titiunik (2014), from -0.032 to -0.006, excludes zero.
+
+### Exercise 7
+
+Washington raises the penalties again at a BAC of 0.15. Replace the code in that chunk so that it fits the straight-line model at that cutoff, among drivers with BAC from 0.10 to 0.20, with robust standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-7
+#| echo: false
+learnr2::question(
+  "Washington raises the penalties again at a BAC of 0.15. Replace the code in that chunk so that it fits the straight-line model at that cutoff, among drivers with BAC from 0.10 to 0.20, with robust standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-7-answer
+#| echo: true
+dwi |>
+  filter(bac1 >= 0.10, bac1 <= 0.20) |>
+  mutate(
+    aggravated = if_else(bac1 >= 0.15, 1, 0),
+    bac15 = bac1 - 0.15
+  ) |>
+  feols(recidivism ~ aggravated * bac15, data = _, vcov = "hetero")
+```
+
+###
+
+Crossing 0.15 lowers recidivism by 0.006681, with a standard error of 0.003326, a drop less than a third the size of the one at 0.08 and only just significant at the 5% level. Above 0.15 a first offender faces an aggravated DUI, with at least 48 hours in jail instead of 24 and a license revoked for a year instead of suspended for 90 days.
+
+### Exercise 8
+
+Replace the code in that chunk so that it plots the share who reoffended at each BAC from 0.03 to 0.13, with a straight line fitted on each side of 0.08. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it plots the share who reoffended at each BAC from 0.03 to 0.13, with a straight line fitted on each side of 0.08. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-8-answer
+#| echo: true
+#| fig-alt: "Scatterplot of the share of drivers who reoffended at each blood alcohol content from 0.03 to 0.13, with a straight line fitted on each side of 0.08. The line on the right starts below where the line on the left ends, so recidivism drops at the cutoff."
+dwi |>
+  filter(bac1 >= 0.03, bac1 <= 0.13) |>
+  summarize(reoffended = mean(recidivism), .by = c(bac1, dui)) |>
+  ggplot(aes(x = bac1, y = reoffended, group = dui)) +
+  geom_point() +
+  geom_smooth(method = "lm", formula = y ~ x)
+```
+
+###
+
+Each point is the average over all drivers at one BAC value, so the points far from the cutoff, where few drivers blew, scatter widely. These fitted lines count each BAC value equally, so they differ a little from the regression in Exercise 3, which counts each driver equally.
+
+### Exercise 9
+
+Improve the plot. Show the shares as percentages and mark the cutoff with a dashed line. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-9
+#| echo: false
+learnr2::question(
+  "Improve the plot. Show the shares as percentages and mark the cutoff with a dashed line. Add a title, a subtitle with the main thing you learn, axis labels, a caption naming the source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-9-answer
+#| echo: true
+#| fig-alt: "Scatterplot of the percentage of drivers stopped again for drunk driving at each blood alcohol content from 0.03 to 0.13, with a fitted line on each side of a dashed line at 0.08. The left line ends near 12% and the right line starts near 9.5%, so drivers just over the DUI cutoff reoffend less often."
+dwi |>
+  filter(bac1 >= 0.03, bac1 <= 0.13) |>
+  summarize(reoffended = mean(recidivism), .by = c(bac1, dui)) |>
+  ggplot(aes(x = bac1, y = reoffended, group = dui)) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(method = "lm", formula = y ~ x) +
+  geom_vline(xintercept = 0.08, linetype = "dashed") +
+  scale_y_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  labs(
+    title = "Drunk-Driving Recidivism by Blood Alcohol Content",
+    subtitle = "Drivers just over the 0.08 DUI cutoff reoffend about 2 points less often\nthan drivers just under it",
+    x = "Blood alcohol content at the first stop",
+    y = "Share stopped again for drunk driving",
+    caption = "Source: Hansen (2015), Washington State DUI stops, 1999 to 2007"
+  )
+```
+
+###
+
+The chapter's general advice is to show the outcome as averages within bins of the running variable, because an effect too small to see in such a plot is probably not there or not detectable. Many papers add fitted lines, as here, and binned scatter plots that choose the bins from the data are a common refinement.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: estimating-the-jump-in-recidivism-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the share of drivers stopped again for drunk driving at each blood alcohol content from 0.03 to 0.13, with a line fitted on each side of the 0.08 cutoff. Recidivism drops by about 2 points at the cutoff, so drivers who were just charged with a DUI reoffend less often than drivers who were just under the limit.
+
+###
+
+The chapter sees two readings of the drop: the arrest itself may have scared drivers straight, or the harsher penalties for a DUI may have deterred them. Either way, drivers who more or less randomly landed a first DUI were less likely to get a second.
+
+## Summary
+
+This tutorial covered [Chapter 6: Regression Discontinuity](https://mixtape.scunning.com/06-Regression_Discontinuity.html) from [*Causal Inference: The Remix*](https://mixtape.scunning.com), the second edition of *Causal Inference: The Mixtape*, by Scott Cunningham. You have learned how a cutoff in a score that assigns treatment lets you estimate a causal effect, how to check that the cutoff was not manipulated, and how to estimate the jump at the cutoff, using drunk-driving stops in Washington State.
+
+For the study itself, read Benjamin Hansen's article, ["Punishment and Deterrence: Evidence from Drunk Driving"](https://www.aeaweb.org/articles?id=10.1257/aer.20130189), in the *American Economic Review*. For the methods in full, read [*A Practical Introduction to Regression Discontinuity Designs: Foundations*](https://arxiv.org/abs/1911.09511) by Matias Cattaneo, Nicolás Idrobo, and Rocío Titiunik.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/regression-discontinuity/blob/main/analysis.qmd
+```
+
+###
+
+In a *fuzzy* design, crossing the cutoff raises the probability of treatment without making it certain, and the cutoff then serves as an instrument, which the chapter leaves to the one on instrumental variables. Card, Dobkin, and Maestas (2008) used the Medicare eligibility age of 65, where coverage jumps by 59.7 percentage points.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/regression-discontinuity/
+```
+
+###
+
+An RD estimate is local: it is the average effect for units right at the cutoff, $E[Y^1 - Y^0 \mid X = c_0]$. Carpenter and Dobkin (2009) found that reaching the legal drinking age of 21 raised motor vehicle deaths by about 5 per 100,000, an effect that need not hold at 30.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "regression-discontinuity")
+```
